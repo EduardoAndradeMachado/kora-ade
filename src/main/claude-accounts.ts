@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import * as pty from 'node-pty'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod'
-import type { ClaudeAccount, ClaudeAccountsView, ClaudeLogin, WeeklyUsage } from '../shared/claude-accounts'
+import type { ClaudeAccount, ClaudeAccountsView, ClaudeLogin, FiveHourUsage, WeeklyUsage } from '../shared/claude-accounts'
 import type { UsageWindow } from '../shared/usage-types'
 import { terminalEnv } from './terminals'
 
@@ -32,18 +32,27 @@ const ProfileSchema = z.object({
 const OauthAccountSchema = z.looseObject({ accountUuid: z.string().min(1), organizationUuid: z.string().min(1) })
 type OauthAccount = z.infer<typeof OauthAccountSchema>
 
+const WindowSchema = z.object({ usedPercent: z.number(), resetsAt: z.number().nullable(), recordedAt: z.number() })
+
 const StoredSchema = z.object({
   id: z.string().min(1),
   email: z.string(),
   organizationName: z.string().nullable(),
   subscriptionType: z.string().nullable(),
   refreshTokenExpiresAt: z.number().nullable(),
-  weekly: z.object({ usedPercent: z.number(), resetsAt: z.number().nullable(), recordedAt: z.number() }).nullish(),
+  weekly: WindowSchema.nullish(),
+  // Ausente: a conta nunca foi lida. Null: a última consulta dela não trouxe a janela de 5 h (plano sem ela).
+  fiveHour: WindowSchema.nullish(),
   // Cópia do oauthAccount do ~/.claude.json da conta: é de onde o /status tira o e-mail e a organização.
   oauthAccount: OauthAccountSchema.nullish(),
   secret: z.string().min(1)
 })
 type Stored = z.infer<typeof StoredSchema>
+
+function fiveHourOf(stored: Stored): FiveHourUsage {
+  if (stored.fiveHour === undefined) return null
+  return stored.fiveHour ?? 'sem-janela'
+}
 
 const VaultSchema = z.object({ version: z.literal(1), accounts: z.array(StoredSchema) })
 type Vault = z.infer<typeof VaultSchema>
@@ -322,6 +331,7 @@ export class ClaudeAccounts {
       subscriptionType: oauth.subscriptionType ?? null,
       refreshTokenExpiresAt: oauth.refreshTokenExpiresAt ?? null,
       weekly: previous?.weekly ?? null,
+      fiveHour: previous?.fiveHour,
       oauthAccount: nextOauthAccount,
       secret: this.deps.secrets.encrypt(JSON.stringify(oauth))
     }
@@ -355,6 +365,7 @@ export class ClaudeAccounts {
       subscriptionType: a.subscriptionType,
       refreshTokenExpiresAt: a.refreshTokenExpiresAt,
       weekly: a.weekly ?? null,
+      fiveHour: fiveHourOf(a),
       active: a.id === activeId
     }))
     return { accounts, activeUnknown, login: this.login }
@@ -463,6 +474,7 @@ export class ClaudeAccounts {
     return this.serial(async () => {
       const weekly = windows.find((w) => w.label === 'Semanal' && w.windowMinutes === 10080)
       if (!weekly) return
+      const session = windows.find((w) => w.label === '5 h' && w.windowMinutes === 300)
       const vault = await this.loadVault()
       const stored = vault.accounts.find((a) => {
         try {
@@ -472,8 +484,10 @@ export class ClaudeAccounts {
         }
       })
       if (!stored) return
-      const next: WeeklyUsage = { usedPercent: weekly.usedPercent, resetsAt: weekly.resetsAt, recordedAt: this.now() }
+      const recordedAt = this.now()
+      const next: WeeklyUsage = { usedPercent: weekly.usedPercent, resetsAt: weekly.resetsAt, recordedAt }
       stored.weekly = next
+      stored.fiveHour = session ? { usedPercent: session.usedPercent, resetsAt: session.resetsAt, recordedAt } : null
       await this.saveVault(vault)
       this.deps.onChange?.()
     })

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Icon } from '@/brand/icons'
 import { AgentIcon, agentLabel } from '@/components/AgentIcon'
 import { expiryText, weeklyText } from '@/components/ClaudeAccounts'
-import { Bar, claudeWeekly } from '@/components/UsageMeter'
-import { formatResetAt, formatResetIn, isCritical } from '@shared/usage-format'
+import { Bar, claudeFiveHour, claudeWeekly } from '@/components/UsageMeter'
+import { fiveHourText, formatResetAt, formatResetIn, isCritical } from '@shared/usage-format'
 import type { Alerts, ThemePreference } from '@shared/state'
 import type { IconName } from '@/brand/icons'
 import type { MobileUsage } from '@shared/mobile'
@@ -50,6 +50,7 @@ export function PcSheet({ view, themes, theme, onTheme, alerts, sound, onSound, 
   }
   const claude = data?.usage.find((usage) => usage.agent === 'claude')
   const liveWeekly = claude ? claudeWeekly(claude) : null
+  const liveFiveHour = claude ? claudeFiveHour(claude) : null
   return <div className="sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="action-sheet pc-sheet" role="dialog" aria-modal="true" aria-labelledby="pc-title"><div className="sheet-handle" /><header className="sheet-header"><div><span className="eyebrow">{view === 'usage' ? 'SEU COMPUTADOR' : 'KORA NO CELULAR'}</span><h1 id="pc-title">{view === 'usage' ? 'Uso e conta' : 'Configurações'}</h1></div><button className="icon-button" aria-label="Fechar" onClick={onClose}><Icon name="fechar" /></button></header>
     <div className="pc-body">
       {view === 'usage' ? <>
@@ -70,10 +71,11 @@ export function PcSheet({ view, themes, theme, onTheme, alerts, sound, onSound, 
         <p className="pc-note">Trocar muda o login do Claude Code no computador todo; os Claude abertos depois disso usam a conta escolhida.</p>
         {data?.accounts.map((account) => {
           const expiry = expiryText(account, now)
+          const fiveHour = fiveHourText((account.active ? liveFiveHour : null) ?? account.fiveHour, now)
           const weekly = weeklyText((account.active ? liveWeekly : null) ?? account.weekly, now)
           return <button key={account.id} className="action-row account-row" aria-pressed={account.active} disabled={account.active || busy !== null || !connected || expiry.tone === 'expired'} onClick={() => void run(account.id, () => onSwitchAccount(account.id).then(load))}>
             <span className="account-check">{account.active && <Icon name="ok" />}</span>
-            <span><strong>{busy === account.id ? 'Trocando…' : account.email}</strong><small className={weekly.critical ? 'error' : ''}>{weekly.text}</small>{expiry.text && <small className={expiry.tone === 'warn' ? 'warn' : 'error'}>{expiry.text}{expiry.tone === 'expired' ? ' · entre de novo pelo PC' : ''}</small>}</span>
+            <span><strong>{busy === account.id ? 'Trocando…' : account.email}</strong><small className={fiveHour.critical ? 'error' : ''}>{fiveHour.text}</small><small className={weekly.critical ? 'error' : ''}>{weekly.text}</small>{expiry.text && <small className={expiry.tone === 'warn' ? 'warn' : 'error'}>{expiry.text}{expiry.tone === 'expired' ? ' · entre de novo pelo PC' : ''}</small>}</span>
           </button>
         })}
         {data && data.accounts.length === 0 && <p className="empty-copy">Nenhuma conta guardada no Kora. Entre numa conta pelo PC, no rodapé de limites.</p>}

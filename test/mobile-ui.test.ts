@@ -50,7 +50,7 @@ it('pareia no navegador, usa o mesmo PowerShell que o PC e funciona em celular, 
     sized: (id, change) => mobile.publishSize({ id, ...change }),
     icon: async (_id, path) => (await findProjectIcon(path))?.dataUrl ?? null,
     usage: async () => [{ agent: 'claude', windows: [{ label: '5 h', usedPercent: 91, resetsAt: Date.now() + 5_400_000, windowMinutes: 300 }, { label: 'Semanal', usedPercent: 30, resetsAt: Date.now() + 86_400_000, windowMinutes: 10080 }], updatedAt: Date.now(), source: 'api' }],
-    accounts: async () => ({ activeUnknown: false, login: null, accounts: ['pessoal', 'trabalho'].map((id) => ({ id, email: `${id}@exemplo.com`, organizationName: null, subscriptionType: 'max', refreshTokenExpiresAt: null, weekly: null, active: id === activeAccount })) }),
+    accounts: async () => ({ activeUnknown: false, login: null, accounts: ['pessoal', 'trabalho'].map((id) => ({ id, email: `${id}@exemplo.com`, organizationName: null, subscriptionType: 'max', refreshTokenExpiresAt: null, weekly: null, fiveHour: null, active: id === activeAccount })) }),
     switchAccount: async (id) => { activeAccount = id },
     dictation: () => transcriberInstalled
   })

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AgentKind } from '@shared/agent'
-import type { ClaudeAccount, ClaudeAccountsView, WeeklyUsage } from '@shared/claude-accounts'
-import { formatRemaining, formatResetAt, isCritical } from '@shared/usage-format'
+import type { ClaudeAccount, ClaudeAccountsView, FiveHourUsage, WeeklyUsage } from '@shared/claude-accounts'
+import { fiveHourText, formatRemaining, formatResetAt, isCritical } from '@shared/usage-format'
 import { Icon } from '@/brand/icons'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useWindowDim } from '@/lib/use-window-dim'
@@ -93,10 +93,12 @@ export function AccountsDialog({
 export function ClaudeAccountSwitcher({
   now,
   liveWeekly,
+  liveFiveHour,
   onSwitched
 }: {
   now: number
   liveWeekly: WeeklyUsage | null
+  liveFiveHour: FiveHourUsage
   onSwitched(): void
 }): React.JSX.Element {
   const [view, setView] = useState<ClaudeAccountsView | null>(null)
@@ -164,6 +166,7 @@ export function ClaudeAccountSwitcher({
       {view?.accounts.map((account) => {
         const expiry = expiryText(account, now)
         const weekly = weeklyText((account.active ? liveWeekly : null) ?? account.weekly, now)
+        const fiveHour = fiveHourText((account.active ? liveFiveHour : null) ?? account.fiveHour, now)
         return (
           <div key={account.id} className="flex min-w-0 items-center gap-1">
             <button
@@ -184,6 +187,9 @@ export function ClaudeAccountSwitcher({
               </span>
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-xs">{busy === account.id ? 'Trocando…' : account.email}</span>
+                <span className={cn('truncate text-[11px] text-muted-foreground', fiveHour.critical && 'text-destructive')}>
+                  {fiveHour.text}
+                </span>
                 <span className={cn('truncate text-[11px] text-muted-foreground', weekly.critical && 'text-destructive')}>
                   {weekly.text}
                 </span>

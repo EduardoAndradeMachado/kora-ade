@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AgentUsage, UsageWindow } from '@shared/usage-types'
-import type { WeeklyUsage } from '@shared/claude-accounts'
+import type { FiveHourUsage, WeeklyUsage } from '@shared/claude-accounts'
 import { formatResetAt, formatResetIn, isCritical, isWarning, mostConstrained } from '@shared/usage-format'
 import { Icon } from '@/brand/icons'
 import { cn } from '@/lib/utils'
@@ -217,6 +217,13 @@ export function claudeWeekly(claude: AgentUsage): WeeklyUsage | null {
   return weekly ? { usedPercent: weekly.usedPercent, resetsAt: weekly.resetsAt, recordedAt: claude.updatedAt } : null
 }
 
+// Sem janela nenhuma (consulta falhou), não dá para dizer que o plano não tem 5 h: a conta cai no último gravado.
+export function claudeFiveHour(claude: AgentUsage): FiveHourUsage {
+  if (claude.windows.length === 0) return null
+  const session = claude.windows.find((w) => w.label === '5 h' && w.windowMinutes === 300)
+  return session ? { usedPercent: session.usedPercent, resetsAt: session.resetsAt, recordedAt: claude.updatedAt } : 'sem-janela'
+}
+
 // O layout detalhado de sempre, colapsável: fechado fica só o cabeçalho. O clique em qualquer ponto do bloco abre ou
 // fecha; o nome é o botão do teclado e o clique dele sobe até o bloco.
 function AgentDetail({
@@ -246,7 +253,7 @@ function AgentDetail({
         {usage.agent === 'claude' ? (
           // Trocar de conta não abre nem fecha o bloco.
           <div className="ml-auto flex min-w-0 cursor-default" onClick={(e) => e.stopPropagation()}>
-            <ClaudeAccountSwitcher now={now} liveWeekly={claudeWeekly(usage)} onSwitched={onRefresh} />
+            <ClaudeAccountSwitcher now={now} liveWeekly={claudeWeekly(usage)} liveFiveHour={claudeFiveHour(usage)} onSwitched={onRefresh} />
           </div>
         ) : usage.agent === 'antigravity' ? (
           <div className="ml-auto flex min-w-0 cursor-default" onClick={(e) => e.stopPropagation()}>

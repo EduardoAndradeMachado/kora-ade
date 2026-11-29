@@ -1,9 +1,14 @@
-// Último limite semanal geral visto enquanto a conta estava ativa: conta guardada não é consultada.
-export interface WeeklyUsage {
+// Último uso visto de uma janela enquanto a conta estava ativa: conta guardada não é consultada.
+export interface WindowUsage {
   usedPercent: number
   resetsAt: number | null
   recordedAt: number
 }
+
+export type WeeklyUsage = WindowUsage
+
+// 'sem-janela': a última consulta da conta não trouxe a janela de 5 h, ou seja, o plano dela não tem. null: nunca lida.
+export type FiveHourUsage = WindowUsage | 'sem-janela' | null
 
 // O que a interface vê das contas do Claude: nenhum token sai do main.
 export interface ClaudeAccount {
@@ -14,6 +19,7 @@ export interface ClaudeAccount {
   // Depois disso o login da conta não renova mais e precisa de um /login novo.
   refreshTokenExpiresAt: number | null
   weekly: WeeklyUsage | null
+  fiveHour: FiveHourUsage
   active: boolean
 }
 

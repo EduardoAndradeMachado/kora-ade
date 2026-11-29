@@ -288,6 +288,23 @@ describe('contas do Claude', () => {
     expect(view.accounts.find((x) => x.email === 'b@exemplo.com')?.weekly).toBeNull()
   })
 
+  it('o 5 h segue a conta dona do token, sobrevive à renovação do login e some como "sem janela" quando o plano não a tem', async () => {
+    writeCredentials({ claudeAiOauth: oauth('a', 1) })
+    const kora = accounts()
+    await addAccount(kora, 'b')
+    const weekly = { label: 'Semanal', usedPercent: 64, resetsAt: NOW + DAY, windowMinutes: 10080 }
+    const session = { label: '5 h', usedPercent: 3, resetsAt: NOW + HOUR, windowMinutes: 300 }
+    const fiveHourDe = async (email: string) => (await kora.list()).accounts.find((x) => x.email === email)?.fiveHour
+    await kora.list()
+    await kora.recordUsage('at-a-1', [session, weekly])
+    expect(await fiveHourDe('a@exemplo.com')).toEqual({ usedPercent: 3, resetsAt: NOW + HOUR, recordedAt: NOW })
+    expect(await fiveHourDe('b@exemplo.com')).toBeNull()
+    writeCredentials({ claudeAiOauth: oauth('a', 2) })
+    expect(await fiveHourDe('a@exemplo.com')).toEqual({ usedPercent: 3, resetsAt: NOW + HOUR, recordedAt: NOW })
+    await kora.recordUsage('at-a-2', [weekly])
+    expect(await fiveHourDe('a@exemplo.com')).toBe('sem-janela')
+  })
+
   it('a conta em uso não pode ser removida; as outras saem do cofre', async () => {
     writeCredentials({ claudeAiOauth: oauth('a', 1) })
     const kora = accounts()

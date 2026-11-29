@@ -21,7 +21,7 @@ import {
   readCodexUsage,
   UsageFormatError
 } from '../src/main/usage'
-import { formatRemaining, formatResetAt, formatResetIn, isCritical, mostConstrained } from '../src/shared/usage-format'
+import { fiveHourText, formatRemaining, formatResetAt, formatResetIn, isCritical, mostConstrained } from '../src/shared/usage-format'
 
 const NOW = Date.parse('2026-09-24T14:00:00.000Z')
 const MIN = 60_000
@@ -585,6 +585,17 @@ describe('formatação', () => {
     expect(mostConstrained([w(5, 1), w(74, 2), w(7, 3)])?.usedPercent).toBe(74)
     expect(mostConstrained([w(10, 1), w(10, 9)])?.resetsAt).toBe(9)
     expect(mostConstrained([])).toBeNull()
+  })
+
+  it('5 h na linha da conta: não lido, plano sem a janela, renovado ou em uso', () => {
+    expect(fiveHourText(null, NOW)).toEqual({ text: 'Uso de 5 h ainda não registrado', critical: false })
+    expect(fiveHourText('sem-janela', NOW)).toEqual({ text: 'Sem limite de 5 h neste plano', critical: false })
+    expect(fiveHourText({ usedPercent: 100, resetsAt: NOW - MIN, recordedAt: NOW }, NOW)).toEqual({ text: '5 h renovado', critical: false })
+    expect(fiveHourText({ usedPercent: 40, resetsAt: NOW + 2 * HOUR, recordedAt: NOW }, NOW)).toMatchObject({
+      text: expect.stringMatching(/^5 h 40% · renova /),
+      critical: false
+    })
+    expect(fiveHourText({ usedPercent: 100, resetsAt: NOW + 2 * HOUR, recordedAt: NOW }, NOW).critical).toBe(true)
   })
 })
 

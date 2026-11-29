@@ -108,7 +108,7 @@ async function setup(transcribe?: Transcribe, initial: (dir: string) => Partial<
       { agent: 'claude', windows: [{ label: '5 h', usedPercent: 42, resetsAt: Date.now() + 3_600_000, windowMinutes: 300 }], updatedAt: Date.now(), source: 'api' },
       { agent: 'codex', windows: [], updatedAt: Date.now(), source: 'disco', account: 'codex@exemplo.com' }
     ],
-    accounts: async () => ({ activeUnknown: false, login: null, accounts: ['a1', 'a2'].map((id) => ({ id, email: `${id}@exemplo.com`, organizationName: null, subscriptionType: 'max', refreshTokenExpiresAt: null, weekly: null, active: id === active })) }),
+    accounts: async () => ({ activeUnknown: false, login: null, accounts: ['a1', 'a2'].map((id) => ({ id, email: `${id}@exemplo.com`, organizationName: null, subscriptionType: 'max', refreshTokenExpiresAt: null, weekly: null, fiveHour: null, active: id === active })) }),
     switchAccount: async (id) => { switched.push(id); active = id },
     metrics: (agent, path) => sessionMetrics(metricSources, agent, path),
     dayMetrics: (since) => dayMetrics(metricSources, since),
