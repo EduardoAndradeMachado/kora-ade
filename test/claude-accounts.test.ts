@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import lockfile from 'proper-lockfile'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClaudeAccounts, CLAUDE_PROFILE_URL, CredentialsFormatError } from '../src/main/claude-accounts'
+import { CLAUDE_MIN_INTERVAL_MS, CLAUDE_USAGE_URL, createStoredClaudeReader } from '../src/main/usage'
 
 const NOW = Date.parse('2026-10-11T03:00:00.000Z')
 const HOUR = 3_600_000
@@ -312,5 +313,97 @@ describe('contas do Claude', () => {
     await expect(kora.remove('acc-a:org-a')).rejects.toThrow(/em uso/)
     const view = await kora.remove(b)
     expect(view.accounts.map((x) => x.email)).toEqual(['a@exemplo.com'])
+  })
+})
+
+describe('uso das contas guardadas', () => {
+  const usageBody = (fiveHour: boolean): unknown => ({
+    limits: [
+      ...(fiveHour ? [{ kind: 'session', percent: 20, resets_at: new Date(NOW + HOUR).toISOString() }] : []),
+      { kind: 'weekly_all', percent: 30, resets_at: new Date(NOW + DAY).toISOString() }
+    ]
+  })
+  const jsonResponse = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+
+  // Só o endpoint de uso responde; os tokens pedidos ficam na ordem em que chegaram.
+  function usageApi(answer: (token: string) => Response): { fetch: typeof fetch; tokens: string[] } {
+    const tokens: string[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      if (String(input) !== CLAUDE_USAGE_URL) return new Response('{}', { status: 404 })
+      const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '') ?? ''
+      tokens.push(token)
+      return answer(token)
+    }) as typeof fetch
+    return { fetch: fetchImpl, tokens }
+  }
+
+  function readerFor(kora: ClaudeAccounts, api: { fetch: typeof fetch }, clock: { now: number }) {
+    return createStoredClaudeReader(
+      { accessTokens: () => kora.storedAccessTokens(), onUsage: (token, windows) => void kora.recordUsage(token, windows) },
+      { fetch: api.fetch, now: () => clock.now }
+    )
+  }
+
+  it('consulta só as contas guardadas com token válido, sem trocar o login do computador', async () => {
+    writeCredentials({ claudeAiOauth: oauth('a', 1) })
+    const kora = accounts()
+    await addAccount(kora, 'b')
+    await addAccount(kora, 'c', 1, { accessExpiresAt: NOW - 1 })
+    const api = usageApi(() => jsonResponse(usageBody(true)))
+    await readerFor(kora, api, { now: NOW }).refresh()
+    expect(api.tokens).toEqual(['at-b-1'])
+    expect(readCredentials()['claudeAiOauth']).toEqual(oauth('a', 1))
+    const view = await kora.list()
+    expect(view.accounts.find((x) => x.email === 'b@exemplo.com')?.fiveHour).toEqual({ usedPercent: 20, resetsAt: NOW + HOUR, recordedAt: NOW })
+    expect(view.accounts.find((x) => x.email === 'b@exemplo.com')?.weekly).toEqual({ usedPercent: 30, resetsAt: NOW + DAY, recordedAt: NOW })
+    expect(view.accounts.find((x) => x.email === 'c@exemplo.com')?.fiveHour).toBeNull()
+  })
+
+  it('uma consulta por conta a cada intervalo, e plano sem 5 h vira "sem-janela"', async () => {
+    writeCredentials({ claudeAiOauth: oauth('a', 1) })
+    const kora = accounts()
+    await addAccount(kora, 'b')
+    const api = usageApi(() => jsonResponse(usageBody(false)))
+    const clock = { now: NOW }
+    const reader = readerFor(kora, api, clock)
+    await reader.refresh()
+    await reader.refresh()
+    expect(api.tokens).toEqual(['at-b-1'])
+    clock.now = NOW + CLAUDE_MIN_INTERVAL_MS
+    await reader.refresh()
+    expect(api.tokens).toEqual(['at-b-1', 'at-b-1'])
+    expect((await kora.list()).accounts.find((x) => x.email === 'b@exemplo.com')?.fiveHour).toBe('sem-janela')
+  })
+
+  it('um 429 para a rodada inteira: as outras contas esperam o recuo passar', async () => {
+    writeCredentials({ claudeAiOauth: oauth('a', 1) })
+    const kora = accounts()
+    await addAccount(kora, 'b')
+    await addAccount(kora, 'c')
+    const api = usageApi(() => jsonResponse({}, 429, { 'retry-after': '600' }))
+    const clock = { now: NOW }
+    const reader = readerFor(kora, api, clock)
+    await reader.refresh()
+    expect(api.tokens).toEqual(['at-b-1'])
+    clock.now = NOW + 60_000
+    await reader.refresh()
+    expect(api.tokens).toEqual(['at-b-1'])
+    clock.now = NOW + 600_001
+    await reader.refresh()
+    expect(api.tokens).toEqual(['at-b-1', 'at-c-1'])
+  })
+
+  it('resposta só com 5 h grava o 5 h; login ilegível não consulta as guardadas', async () => {
+    writeCredentials({ claudeAiOauth: oauth('a', 1) })
+    const kora = accounts()
+    await addAccount(kora, 'b')
+    await kora.list()
+    await kora.recordUsage('at-b-1', [{ label: '5 h', usedPercent: 7, resetsAt: NOW + HOUR, windowMinutes: 300 }])
+    expect((await kora.list()).accounts.find((x) => x.email === 'b@exemplo.com')?.fiveHour).toEqual({ usedPercent: 7, resetsAt: NOW + HOUR, recordedAt: NOW })
+    writeFileSync(credentialsFile(), 'não é json', 'utf8')
+    const api = usageApi(() => jsonResponse(usageBody(true)))
+    await readerFor(kora, api, { now: NOW }).refresh()
+    expect(api.tokens).toEqual([])
   })
 })

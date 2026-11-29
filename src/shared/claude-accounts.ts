@@ -1,4 +1,4 @@
-// Último uso visto de uma janela enquanto a conta estava ativa: conta guardada não é consultada.
+// Último uso visto de uma janela da conta: pela leitura do Claude Code quando ela está ativa, ou pela consulta das guardadas.
 export interface WindowUsage {
   usedPercent: number
   resetsAt: number | null

@@ -64,6 +64,12 @@ interface Identity {
   oauthAccount?: OauthAccount
 }
 
+export interface StoredAccessToken {
+  id: string
+  accessToken: string
+  expiresAt: number
+}
+
 export interface Secrets {
   encrypt(plain: string): string
   decrypt(cipher: string): string
@@ -424,6 +430,29 @@ export class ClaudeAccounts {
     return this.serial(() => this.syncNow())
   }
 
+  /** Token de cada conta guardada que não está em uso; vencido fica de fora, porque o Kora não renova token. */
+  storedAccessTokens(): Promise<StoredAccessToken[]> {
+    return this.serial(async () => {
+      const view = await this.syncNow()
+      if (view.activeUnknown) return []
+      const active = view.accounts.find((a) => a.active)?.id
+      const vault = await this.loadVault()
+      const tokens: StoredAccessToken[] = []
+      for (const stored of vault.accounts) {
+        if (stored.id === active) continue
+        let oauth: ClaudeOauth
+        try {
+          oauth = this.secretOf(stored)
+        } catch {
+          continue
+        }
+        if (oauth.expiresAt <= this.now() + ACCESS_MARGIN_MS) continue
+        tokens.push({ id: stored.id, accessToken: oauth.accessToken, expiresAt: oauth.expiresAt })
+      }
+      return tokens
+    })
+  }
+
   /** Para a verificação periódica: true quando algo visível mudou desde a última vez. */
   async sync(): Promise<boolean> {
     const view = await this.list()
@@ -473,8 +502,8 @@ export class ClaudeAccounts {
   recordUsage(accessToken: string, windows: UsageWindow[]): Promise<void> {
     return this.serial(async () => {
       const weekly = windows.find((w) => w.label === 'Semanal' && w.windowMinutes === 10080)
-      if (!weekly) return
       const session = windows.find((w) => w.label === '5 h' && w.windowMinutes === 300)
+      if (!weekly && !session) return
       const vault = await this.loadVault()
       const stored = vault.accounts.find((a) => {
         try {
@@ -485,8 +514,10 @@ export class ClaudeAccounts {
       })
       if (!stored) return
       const recordedAt = this.now()
-      const next: WeeklyUsage = { usedPercent: weekly.usedPercent, resetsAt: weekly.resetsAt, recordedAt }
-      stored.weekly = next
+      if (weekly) {
+        const next: WeeklyUsage = { usedPercent: weekly.usedPercent, resetsAt: weekly.resetsAt, recordedAt }
+        stored.weekly = next
+      }
       stored.fiveHour = session ? { usedPercent: session.usedPercent, resetsAt: session.resetsAt, recordedAt } : null
       await this.saveVault(vault)
       this.deps.onChange?.()

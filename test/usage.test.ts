@@ -293,6 +293,8 @@ const ok = (body: unknown = claudeResponse()): Response =>
 
 describe('parse da resposta de uso do Claude', () => {
   it('lê o array limits: 5 h, semanal e semanal por modelo, com o reset em microssegundos', () => {
+    const weeklyOk = { kind: 'weekly_all', percent: 10, resets_at: null }
+    expect(() => parseClaudeUsage({ limits: [weeklyOk, { kind: 'session', percent: 'x' }] }, NOW)).toThrow(UsageFormatError)
     expect(parseClaudeUsage(claudeResponse(), NOW)).toEqual([
       { label: '5 h', usedPercent: 30, resetsAt: Date.parse('2026-09-24T15:19:59.948Z'), windowMinutes: 300 },
       { label: 'Semanal', usedPercent: 13, resetsAt: Date.parse('2026-09-30T23:59:59.948Z'), windowMinutes: 10080 },
@@ -596,6 +598,8 @@ describe('formatação', () => {
       critical: false
     })
     expect(fiveHourText({ usedPercent: 100, resetsAt: NOW + 2 * HOUR, recordedAt: NOW }, NOW).critical).toBe(true)
+    expect(fiveHourText({ usedPercent: 100, resetsAt: null, recordedAt: NOW }, NOW)).toEqual({ text: '5 h 100% · sem data de reset', critical: true })
+    expect(fiveHourText({ usedPercent: 40, resetsAt: NOW + 2 * HOUR, recordedAt: NOW - 30 * MIN }, NOW).text).toContain('· dado de ')
   })
 })
 

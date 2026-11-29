@@ -25,7 +25,7 @@ import { deleteOpencodeSession, newOpencodeSessionId, opencodeActivity, opencode
 import { createEntry, openInDefaultBrowser, renameEntry, trashEntry, treeStamp, TreeUndoStepSchema, undoTreeStep } from './file-actions'
 import { ProjectIcons } from './project-icons'
 import { savePastedImage } from './pasted-image'
-import { createUsageReader } from './usage'
+import { createStoredClaudeReader, createUsageReader } from './usage'
 import { agyCredentialStore, antigravitySource, isAgyProcess } from './antigravity'
 import { AntigravityAccounts } from './antigravity-accounts'
 import { agyPresenceDir, agyPresenceLocks, agyRoot, readAgyConversation } from './antigravity-conversations'
@@ -1346,7 +1346,14 @@ void app.whenReady().then(() => {
     .sync()
     .then(() => usage.forget('antigravity'))
     .catch(() => {})
+  const storedClaude = createStoredClaudeReader({
+    accessTokens: () => claudeAccounts.storedAccessTokens(),
+    onUsage: (accessToken, windows) => {
+      claudeAccounts.recordUsage(accessToken, windows).catch(() => {})
+    }
+  })
   setInterval(() => {
+    storedClaude.refresh().catch(() => {})
     claudeAccounts
       .sync()
       .then((changed) => {

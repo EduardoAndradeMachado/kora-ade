@@ -449,7 +449,13 @@ export function parseClaudeUsage(json: unknown, now: number): UsageWindow[] {
   const windows: UsageWindow[] = []
   for (const item of data.limits ?? []) {
     const limit = ClaudeLimitSchema.safeParse(item)
-    if (!limit.success) continue
+    if (!limit.success) {
+      // Sem a janela de 5 h lida, a conta seria marcada como plano sem 5 h; melhor recusar a resposta inteira.
+      if (typeof item === 'object' && item !== null && (item as { kind?: unknown }).kind === 'session') {
+        throw new UsageFormatError('Janela de 5 h da resposta de uso do Claude em formato desconhecido')
+      }
+      continue
+    }
     const { kind, percent, resets_at, scope } = limit.data
     const resetsAt = epochMs(resets_at)
     if (kind === 'session') windows.push(normalizeWindow('5 h', percent, resetsAt, 300, now))
@@ -575,6 +581,54 @@ export async function readClaudeUsage(claudeRoot: string, deps: ClaudeDeps = {})
     const failed: UsageRead = fail(claudeErrorMessage(err))
     if (err instanceof UsageHttpError && err.status === 429) failed.rateLimited = { retryAfterMs: err.retryAfterMs }
     return failed
+  }
+}
+
+export interface StoredClaudeSource {
+  accessTokens(): Promise<{ id: string; accessToken: string }[]>
+  onUsage(accessToken: string, windows: UsageWindow[]): void
+}
+
+// Uma consulta por conta a cada CLAUDE_MIN_INTERVAL_MS. Um 429 para a rodada das guardadas; a seguinte começa pela
+// conta tentada há mais tempo.
+export function createStoredClaudeReader(
+  source: StoredClaudeSource,
+  deps: { fetch?: typeof fetch; now?: () => number } = {}
+): { refresh(): Promise<void> } {
+  const now = deps.now ?? Date.now
+  const lastAttempt = new Map<string, number>()
+  let blockedUntil = 0
+  let failures = 0
+  let running: Promise<void> | null = null
+
+  const round = async (): Promise<void> => {
+    if (now() < blockedUntil) return
+    const accounts = (await source.accessTokens()).sort((x, y) => (lastAttempt.get(x.id) ?? 0) - (lastAttempt.get(y.id) ?? 0))
+    for (const account of accounts) {
+      const at = now()
+      const last = lastAttempt.get(account.id)
+      if (last !== undefined && at < last + CLAUDE_MIN_INTERVAL_MS) continue
+      lastAttempt.set(account.id, at)
+      try {
+        const json = await fetchClaudeUsageJson(account.accessToken, deps.fetch)
+        source.onUsage(account.accessToken, parseClaudeUsage(json, at))
+        failures = 0
+      } catch (err) {
+        if (!(err instanceof UsageHttpError) || err.status !== 429) continue
+        failures += 1
+        blockedUntil = now() + backoffMs(failures, err.retryAfterMs)
+        return
+      }
+    }
+  }
+
+  return {
+    refresh() {
+      running ??= round().finally(() => {
+        running = null
+      })
+      return running
+    }
   }
 }
 

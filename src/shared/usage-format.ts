@@ -48,11 +48,11 @@ export function formatResetAt(resetsAt: number, now: number, timeZone?: string):
 export function fiveHourText(fiveHour: FiveHourUsage, now: number): { text: string; critical: boolean } {
   if (fiveHour === null) return { text: 'Uso de 5 h ainda não registrado', critical: false }
   if (fiveHour === 'sem-janela') return { text: 'Sem limite de 5 h neste plano', critical: false }
-  if (fiveHour.resetsAt === null || fiveHour.resetsAt <= now) return { text: '5 h renovado', critical: false }
-  return {
-    text: `5 h ${Math.round(fiveHour.usedPercent)}% · renova ${formatResetAt(fiveHour.resetsAt, now)}`,
-    critical: isCritical(fiveHour.usedPercent)
-  }
+  if (fiveHour.resetsAt !== null && fiveHour.resetsAt <= now) return { text: '5 h renovado', critical: false }
+  if (fiveHour.resetsAt === null && fiveHour.usedPercent === 0) return { text: '5 h renovado', critical: false }
+  const reset = fiveHour.resetsAt === null ? 'sem data de reset' : `renova ${formatResetAt(fiveHour.resetsAt, now)}`
+  const age = now - fiveHour.recordedAt > 10 * MINUTE ? ` · dado de ${formatResetAt(fiveHour.recordedAt, now)}` : ''
+  return { text: `5 h ${Math.round(fiveHour.usedPercent)}% · ${reset}${age}`, critical: isCritical(fiveHour.usedPercent) }
 }
 
 /** A janela que vai estourar primeiro: maior uso, e no empate a que reseta mais tarde (prende por mais tempo). */
