@@ -71,3 +71,55 @@ export function bucketMedians(points: { at: number; value: number }[], start: nu
   }
   return buckets.map((values) => median(values))
 }
+
+// Em resposta curta a espera pelo primeiro token domina o tempo e o TPS sai baixo demais.
+export const SHORT_RESPONSE = 50
+
+// Respostas e TPS mediano por modelo. Linear: uma conversa grande tem dezenas de milhares de respostas.
+export function modelStats(
+  responses: { model: string; tps: number | null; outputTokens: number }[]
+): { model: string; count: number; median: number | null }[] {
+  const by = new Map<string, number[]>()
+  const counts = new Map<string, number>()
+  for (const r of responses) {
+    counts.set(r.model, (counts.get(r.model) ?? 0) + 1)
+    if (r.tps === null || r.outputTokens < SHORT_RESPONSE) continue
+    const list = by.get(r.model)
+    if (list) list.push(r.tps)
+    else by.set(r.model, [r.tps])
+  }
+  return [...counts].map(([model, count]) => ({ model, count, median: median(by.get(model) ?? []) }))
+}
+
+interface Tally {
+  sessionId: string
+  responses: { at: number; outputTokens: number }[]
+  subagentResponses: { at: number; outputTokens: number }[]
+  turns: number
+  interruptions: number
+  subagents: number
+  compactions: number
+  contextWindow: unknown
+}
+
+const lastOf = (rs: { at: number; outputTokens: number }[]): string => {
+  const r = rs.at(-1)
+  return r ? `${r.at}:${r.outputTokens}` : '-'
+}
+
+// As respostas só entram no fim (a resposta em andamento atualiza a última): contagem, última resposta e contadores
+// bastam para saber se a leitura nova mudou algo, sem comparar dezenas de milhares de itens.
+export function sameMetrics(a: Tally, b: Tally): boolean {
+  return (
+    a.sessionId === b.sessionId &&
+    a.responses.length === b.responses.length &&
+    a.subagentResponses.length === b.subagentResponses.length &&
+    lastOf(a.responses) === lastOf(b.responses) &&
+    lastOf(a.subagentResponses) === lastOf(b.subagentResponses) &&
+    a.turns === b.turns &&
+    a.interruptions === b.interruptions &&
+    a.subagents === b.subagents &&
+    a.compactions === b.compactions &&
+    JSON.stringify(a.contextWindow) === JSON.stringify(b.contextWindow)
+  )
+}

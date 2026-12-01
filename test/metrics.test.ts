@@ -440,6 +440,32 @@ describe('sessionMetrics com subagentes', () => {
     expect(m.subagentResponses.map((r) => [r.model, r.tps])).toEqual([['claude-haiku-5-5', 300]])
   })
 
+  it('Claude: pular as linhas que não são do tipo usado não muda nenhuma métrica, e linha nova entra na leitura seguinte', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kora-claude-'))
+    const project = join(root, 'projeto')
+    const dir = claudeProjectDir(root, project)
+    const sessionId = '5b0c6f1e-91a2-4c55-8d3e-2f7a1c9e4b10'
+    mkdirSync(dir, { recursive: true })
+    // Linhas que o transcript tem de sobra: cópia do pedido (com um "user" aninhado dentro), snapshot e fila.
+    const noise = [
+      { type: 'api-request-blob', timestamp: iso(400), body: { messages: [{ type: 'user', content: 'arrume o teste' }] } },
+      { type: 'file-history-snapshot', snapshot: { files: { 'a.ts': 'x' } } },
+      { type: 'queue-operation', timestamp: iso(450), operation: 'enqueue' }
+    ]
+    const lines = claudeLines()
+    const file = join(dir, `${sessionId}.jsonl`)
+    writeFileSync(file, jsonl([...lines.slice(0, 2), ...noise, ...lines.slice(2)]))
+    const sources = { claudeRoot: root, codexSessions: join(root, 'sem-codex'), codexRollout: () => null, opencodeDb: '', agyRoot: join(root, 'sem-agy') }
+
+    const direct = new ClaudeMetrics()
+    for (const line of lines) direct.line(line)
+    expect(await sessionMetrics(sources, { kind: 'claude', sessionId }, project)).toEqual({ ...direct.snapshot(sessionId), subagentResponses: [] })
+
+    appendFileSync(file, jsonl([request(10_000, 'n'), answer(12_000, 'n', 'claude-haiku-5-5')]))
+    const after = await sessionMetrics(sources, { kind: 'claude', sessionId }, project)
+    expect(after.responses.map((r) => [r.model, r.durationMs])).toEqual([['claude-opus-5-5', 4000], ['claude-haiku-5-5', 2000]])
+  })
+
   it('Codex: segue parent_thread_id até os subagentes dos subagentes e ignora outras conversas', async () => {
     const sessions = mkdtempSync(join(tmpdir(), 'kora-codex-'))
     const day = join(sessions, '2026', '10', '20')

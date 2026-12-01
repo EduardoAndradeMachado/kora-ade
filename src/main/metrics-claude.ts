@@ -42,8 +42,20 @@ function promptText(content: unknown): string | null {
 // linhas "assistant" com o mesmo message.id (uma por bloco); o uso final vem na última delas.
 // O subagente grava num arquivo próprio (<sessão>/subagents/agent-*.jsonl) com todas as linhas marcadas como
 // isSidechain; no arquivo da conversa principal essas linhas não são dela.
+// Só estes tipos de linha mudam as métricas. Mais da metade de um transcript grande são outras (cópias do pedido
+// enviado, snapshots de arquivos, filas), e decodificar cada uma custava segundos numa conversa de centenas de MB.
+// O teste é só uma condição necessária: a linha que passa ainda é decodificada e conferida pelo type.
+const USED_LINE = /"type":"(?:assistant|user|api-request|system)"/
+
 export class ClaudeMetrics {
   constructor(private readonly subagent = false) {}
+
+  static keep(line: string): boolean {
+    return USED_LINE.test(line)
+  }
+
+  // O painel pede de novo a cada 4 s com o agente trabalhando; sem linha nova, a conta é a mesma.
+  private cached: SessionMetrics | null = null
 
   // Hora em que cada pedido saiu, pelo id. O Claude Code grava as linhas fora de ordem (o pedido da resposta
   // seguinte pode entrar antes da anterior), então o vínculo é pelo requestRef da resposta, não pela posição.
@@ -56,6 +68,7 @@ export class ClaudeMetrics {
   private compactions = 0
 
   line(e: Entry): void {
+    this.cached = null
     if (e['isSidechain'] === true && !this.subagent) return
     const at = time(e)
     if (at === null) return
@@ -114,6 +127,12 @@ export class ClaudeMetrics {
   }
 
   snapshot(sessionId: string): SessionMetrics {
+    if (this.cached?.sessionId === sessionId) return this.cached
+    this.cached = this.compute(sessionId)
+    return this.cached
+  }
+
+  private compute(sessionId: string): SessionMetrics {
     const responses: ResponseMetric[] = [...this.pending.values()].map((p) => {
       const u = p.usage
       const write5m = num(u.cache_creation?.ephemeral_5m_input_tokens)

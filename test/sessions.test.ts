@@ -96,6 +96,18 @@ describe('sessões do Claude', () => {
     expect(byId.get(c)).toBe('Corrigir o login do painel')
   })
 
+  it('listar de novo reaproveita o arquivo que não mudou, e o que mudou (título novo, primeira mensagem) entra', async () => {
+    const a = randomUUID()
+    const vazia = randomUUID()
+    writeClaude(a, jsonl(userLine('primeiro pedido'), { type: 'ai-title', aiTitle: 'Antes', sessionId: a }))
+    writeClaude(vazia, jsonl({ type: 'queue-operation' }))
+    expect((await listClaudeSessions(claudeRoot, project)).map((s) => s.title)).toEqual(['Antes'])
+
+    writeClaude(a, jsonl(userLine('primeiro pedido'), { type: 'ai-title', aiTitle: 'Antes', sessionId: a }, { type: 'custom-title', customTitle: 'Depois', sessionId: a }))
+    writeClaude(vazia, jsonl({ type: 'queue-operation' }, userLine('agora tem pedido')))
+    expect((await listClaudeSessions(claudeRoot, project)).map((s) => s.title).sort()).toEqual(['Depois', 'agora tem pedido'])
+  })
+
   it('mensagem injetada com tags não vira título; sessão sem mensagem nenhuma não aparece', async () => {
     const withTags = randomUUID()
     const empty = randomUUID()

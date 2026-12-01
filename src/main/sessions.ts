@@ -66,6 +66,10 @@ function firstUserText(lines: Record<string, unknown>[]): string | null {
   return null
 }
 
+// Resumo de cada transcript pelo tamanho e pela data: abrir a lista de novo só relê o que mudou. Um projeto com
+// centenas de conversas levava meio segundo a cada abertura do painel.
+const claudeSummaries = new Map<string, { size: number; mtimeMs: number; summary: SessionSummary | null }>()
+
 export async function listClaudeSessions(claudeRoot: string, projectPath: string): Promise<SessionSummary[]> {
   const dir = claudeProjectDir(claudeRoot, projectPath)
   if (!existsSync(dir)) return []
@@ -76,15 +80,26 @@ export async function listClaudeSessions(claudeRoot: string, projectPath: string
     if (!SESSION_ID.test(sessionId)) continue
     const file = join(dir, name)
     try {
+      const { size, mtimeMs } = await stat(file)
+      const known = claudeSummaries.get(file)
+      if (known && known.size === size && known.mtimeMs === mtimeMs) {
+        if (known.summary) sessions.push(known.summary)
+        continue
+      }
       const tail = jsonLines(await readSlice(file, true, TAIL_BYTES))
       const custom = tail.findLast((l) => l['type'] === 'custom-title')?.['customTitle']
       const ai = tail.findLast((l) => l['type'] === 'ai-title')?.['aiTitle']
       const head = jsonLines(await readSlice(file, false, HEAD_BYTES))
       const firstUser = firstUserText(head)
       // Sessão aberta e fechada sem nenhuma mensagem não tem o que retomar.
-      if (!firstUser && typeof custom !== 'string' && typeof ai !== 'string') continue
+      if (!firstUser && typeof custom !== 'string' && typeof ai !== 'string') {
+        claudeSummaries.set(file, { size, mtimeMs, summary: null })
+        continue
+      }
       const title = typeof custom === 'string' ? custom : typeof ai === 'string' ? ai : firstUser!
-      sessions.push({ kind: 'claude', sessionId, title: clip(title), updatedAt: (await stat(file)).mtimeMs })
+      const summary: SessionSummary = { kind: 'claude', sessionId, title: clip(title), updatedAt: mtimeMs }
+      claudeSummaries.set(file, { size, mtimeMs, summary })
+      sessions.push(summary)
     } catch {
       // arquivo sendo escrito ou removido no meio da leitura
     }

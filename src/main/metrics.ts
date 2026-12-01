@@ -31,7 +31,9 @@ export class JsonlFollower<A extends Accumulator> {
 
   constructor(
     private readonly make: () => A,
-    private readonly maxFiles = 64
+    private readonly maxFiles = 64,
+    // Filtro barato antes do JSON.parse: linha que o acumulador nunca usa nem é decodificada.
+    private readonly keep: (line: string) => boolean = () => true
   ) {}
 
   read(file: string): Promise<A | null> {
@@ -70,7 +72,7 @@ export class JsonlFollower<A extends Accumulator> {
         // A última linha pode estar sendo escrita agora; fica para a próxima leitura.
         f.carry = lines.pop() ?? ''
         for (const line of lines) {
-          if (!line.trim()) continue
+          if (!line.trim() || !this.keep(line)) continue
           try {
             f.acc.line(JSON.parse(line) as Record<string, unknown>)
           } catch {
@@ -93,8 +95,9 @@ export interface MetricsSources {
   agyRoot: string
 }
 
-const claude = new JsonlFollower(() => new ClaudeMetrics())
-const claudeSubagent = new JsonlFollower(() => new ClaudeMetrics(true), 256)
+const claude = new JsonlFollower(() => new ClaudeMetrics(), 64, ClaudeMetrics.keep)
+// Uma conversa longa passa de duzentos subagentes; com o limite abaixo disso, cada atualização relia todos do zero.
+const claudeSubagent = new JsonlFollower(() => new ClaudeMetrics(true), 2048, ClaudeMetrics.keep)
 const codex = new JsonlFollower(() => new CodexMetrics(), 256)
 
 export async function claudeTranscript(claudeRoot: string, projectPath: string, sessionId: string): Promise<string | null> {

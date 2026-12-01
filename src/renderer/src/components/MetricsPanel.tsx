@@ -15,8 +15,7 @@ import {
   formatUsd,
   median,
   modelLabel,
-  OTHER_SERIES
-} from '@/lib/metrics-format'
+  OTHER_SERIES, SHORT_RESPONSE, modelStats, sameMetrics } from '@/lib/metrics-format'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 
@@ -45,8 +44,6 @@ type Scope = 'session' | 'day'
 // Enquanto o agente trabalha, cada resposta entra no arquivo da conversa; a leitura é incremental e barata.
 const WORKING_REFRESH_MS = 4000
 const DAY_REFRESH_MS = 30_000
-// Em resposta curta a espera pelo primeiro token domina o tempo e o TPS sai baixo demais.
-const SHORT_RESPONSE = 50
 
 const startOfToday = (): number => {
   const d = new Date()
@@ -143,18 +140,6 @@ function Legend({ colors, extra }: { colors: Map<string, string>; extra?: Map<st
 
 const sum = (rs: ResponseMetric[], pick: (r: ResponseMetric) => number): number => rs.reduce((t, r) => t + pick(r), 0)
 
-function modelStats(
-  responses: { model: string; tps: number | null; outputTokens: number }[]
-): { model: string; count: number; median: number | null }[] {
-  const by = new Map<string, number[]>()
-  const counts = new Map<string, number>()
-  for (const r of responses) {
-    counts.set(r.model, (counts.get(r.model) ?? 0) + 1)
-    if (r.tps !== null && r.outputTokens >= SHORT_RESPONSE) by.set(r.model, [...(by.get(r.model) ?? []), r.tps])
-  }
-  return [...counts].map(([model, count]) => ({ model, count, median: median(by.get(model) ?? []) }))
-}
-
 function ModelTable({ stats, colors }: { stats: ReturnType<typeof modelStats>; colors: Map<string, string> }): React.JSX.Element {
   return (
     <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2 gap-y-0.5 text-xs">
@@ -178,8 +163,13 @@ function SessionView({ m }: { m: SessionMetrics }): React.JSX.Element {
   // O gráfico vai da faixa da primeira resposta até a última; conversa retomada dias depois só alarga a faixa.
   const chart = useMemo(() => {
     const all = [...rs, ...subs]
-    const first = Math.min(...all.map((r) => r.at))
-    const lastAt = Math.max(...all.map((r) => r.at))
+    // Laço em vez de Math.min(...lista): com centenas de milhares de respostas o espalhamento estoura a pilha.
+    let first = Infinity
+    let lastAt = -Infinity
+    for (const r of all) {
+      if (r.at < first) first = r.at
+      if (r.at > lastAt) lastAt = r.at
+    }
     const bucketMs = bucketSize(lastAt - first)
     const start = first - (first % bucketMs)
     return { start, bucketMs, ...tpsLines(all, start, lastAt + 1, bucketMs) }
@@ -487,7 +477,8 @@ export function MetricsPanel({ projectId, agent, activity, source = DESKTOP_SOUR
       (m) => {
         // Resposta atrasada da sessão anterior (troca de aba no meio da leitura) não sobrescreve a atual.
         if (m.sessionId !== sessionId) return
-        setMetrics(m)
+        // A cada 4 s com o agente trabalhando chega a conversa inteira de novo; sem resposta nova, a tela fica como está.
+        setMetrics((cur) => (cur && sameMetrics(cur, m) ? cur : m))
         setError(null)
       },
       (err: unknown) => setError(ipcErrorMessage(err))
