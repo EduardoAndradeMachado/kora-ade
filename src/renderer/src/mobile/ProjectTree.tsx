@@ -21,7 +21,10 @@ const savedExpanded = (): Record<string, boolean> => {
 }
 
 // Terminal comum não tem conversa para suspender: parado, ele está encerrado, como diz o menu da aba.
-export const tabStatus = (tab: MobileTab, alert = false): string => !tab.live ? (tab.agent ? 'Suspensa' : 'Encerrado') : tab.activity === 'working' ? 'Trabalhando' : alert ? 'Esperando você' : 'Aberta'
+// Aberta é o terminal rodando ou a conversa no chat, que não tem terminal.
+const isOpen = (tab: MobileTab): boolean => tab.live || tab.chatOpen === true
+
+export const tabStatus = (tab: MobileTab, alert = false): string => !isOpen(tab) ? (tab.agent ? 'Suspensa' : 'Encerrado') : tab.activity === 'working' ? 'Trabalhando' : alert ? 'Esperando você' : 'Aberta'
 
 export function ProjectTree({ state, alerted, search, onProject, onFiles, onNewTab, onTab, onTabActions, onProjectActions, onRelocate, onGroupActions }: {
   state: MobileState
@@ -62,7 +65,7 @@ export function ProjectTree({ state, alerted, search, onProject, onFiles, onNewT
       {open && tabs.length > 0 && <div className="tree-tabs">
         {tabs.map((tab) => <button className="tree-tab" key={tab.id} onClick={() => onTab(tab)} {...longPress(() => onTabActions(tab))}>
           <TabIcon tab={tab} alert={alerted.has(tab.id)} /><span><strong>{tab.title || 'Terminal'}</strong><small>{tab.agent ? agentLabel(tab.agent.kind) : 'Terminal'} · {tabStatus(tab, alerted.has(tab.id))}</small></span>
-          <span className={`activity-dot ${tab.live ? tab.activity === 'working' ? 'working' : 'live' : ''}`} aria-label={tabStatus(tab, alerted.has(tab.id))} />
+          <span className={`activity-dot ${isOpen(tab) ? tab.activity === 'working' ? 'working' : 'live' : ''}`} aria-label={tabStatus(tab, alerted.has(tab.id))} />
         </button>)}
         <button className="tree-project-link" onClick={() => onProject(project.id)}><Icon name="sessoes" />Conversas e novas abas<Icon name="expandir" /></button>
       </div>}

@@ -1,9 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
 import type { MobileTab } from '@shared/mobile'
 import type { TranscriptEvent, TranscriptItem, TranscriptPage, TranscriptStatus } from '@shared/transcript'
-import { ALLOWED_URI, resolveMarkdownHref } from '@/lib/markdown-links'
+import { resolveMarkdownHref } from '@/lib/markdown-links'
+import { duration, markdownMessage, openTurnStart, pendingTool, toolResults, type TranscriptResult as Result, type TranscriptTool as Tool } from '@/lib/transcript-view'
 import { Icon } from '@/brand/icons'
 import { api, koraApp } from './api'
 import { copyWithNotice } from './CopyActions'
@@ -20,14 +19,6 @@ const WORKING_POLL_MS = 3000
 const FOLLOW_RETRIES = 5
 const FOLLOW_RETRY_MS = 2000
 
-export function duration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-}
-
 // Desde a última mensagem do usuário: o turno em andamento, como o contador do Claude no terminal.
 function Elapsed({ since }: { since: number }): React.JSX.Element {
   const [now, setNow] = useState(Date.now())
@@ -36,34 +27,6 @@ function Elapsed({ since }: { since: number }): React.JSX.Element {
     return () => clearInterval(timer)
   }, [])
   return <span className="reading-elapsed">{duration(now - since)}</span>
-}
-
-// Início do turno em andamento pelo arquivo: a última mensagem do usuário, se nenhum fim de turno veio depois dela e o
-// arquivo mexeu há pouco. Turno que ficou aberto (agente fechado no meio) não vira um contador de dias.
-export function openTurnStart(items: TranscriptItem[], now = Date.now()): number | null {
-  const lastUser = items.findLastIndex((item) => item.kind === 'user')
-  if (lastUser === -1 || items.slice(lastUser).some((item) => item.kind === 'turn')) return null
-  const lastAt = Date.parse(items.at(-1)!.at)
-  if (!(now - lastAt < OPEN_TURN_FRESH_MS)) return null
-  const start = Date.parse(items[lastUser]!.at)
-  return Number.isFinite(start) ? start : null
-}
-const OPEN_TURN_FRESH_MS = 15 * 60_000
-
-type Result = Extract<TranscriptItem, { kind: 'result' }>
-type Tool = Extract<TranscriptItem, { kind: 'tool' }>
-
-export function markdownMessage(text: string): string {
-  const html = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }), { ALLOWED_URI_REGEXP: ALLOWED_URI })
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  for (const pre of doc.querySelectorAll('pre')) {
-    const button = doc.createElement('button')
-    button.type = 'button'
-    button.className = 'code-copy'
-    button.textContent = 'Copiar'
-    pre.prepend(button)
-  }
-  return doc.body.innerHTML
 }
 
 const openUrl = (uri: string): void => {
@@ -93,17 +56,6 @@ function ToolRow({ tool, result }: { tool: Tool; result: Result | undefined }): 
     <summary><span className="reading-tool-name">{tool.name}</span><span className="reading-tool-summary">{tool.summary}</span><span className="reading-tool-state" aria-label={state === 'pending' ? 'Em andamento' : state === 'error' ? 'Falhou' : 'Concluída'} /></summary>
     {result ? <pre>{result.text || '(sem saída)'}{result.truncated ? '\n…' : ''}</pre> : <p className="reading-cut">Sem resultado ainda.</p>}
   </details>
-}
-
-// O que o agente está pedindo no terminal (permissão, pergunta, plano) não vai para o arquivo até ser respondido.
-// Sinal disso: a última ferramenta chamada ainda sem resultado, com o agente parado.
-function pendingTool(items: TranscriptItem[], results: Map<string, Result>): Tool | null {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]!
-    if (item.kind === 'result') continue
-    return item.kind === 'tool' && !results.has(item.toolId) ? item : null
-  }
-  return null
 }
 
 export function ReadingView({ tab, connected, connection, feed, modelSheet, onModelSheet, onTerminal, onOpenFile, onSend, onError }: {
@@ -268,11 +220,7 @@ export function ReadingView({ tab, connected, connection, feed, modelSheet, onMo
     else element.scrollTop = want.top + element.scrollHeight - want.height
   }, [items])
 
-  const results = useMemo(() => {
-    const map = new Map<string, Result>()
-    for (const item of items) if (item.kind === 'result') map.set(item.toolId, item)
-    return map
-  }, [items])
+  const results = useMemo(() => toolResults(items), [items])
   const waitingOn = tab.activity === 'working' ? null : pendingTool(items, results)
   const turnStart = openTurnStart(items) ?? workingSince ?? NaN
 

@@ -5,13 +5,14 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { DESKTOP, SEND_TEXT_MAX, type MobileCommand, type MobileTab, type TerminalSizeEvent, type TerminalSnapshot } from '@shared/mobile'
 import { Icon } from '@/brand/icons'
 import { currentTerminalLook, onThemeChange } from '@/lib/terminal-theme'
-import { api, koraApp } from './api'
+import { api, koraApp, NO_CONNECTION } from './api'
 import { pathForPrompt, uploadAttachment } from './images'
 import { canRecord, discardAudio, onNativeAudio, recoverAudio, startRecording, stopRecording, transcribeAudio } from './voice'
 import { VoiceMeter } from './VoiceMeter'
 import { SkeletonTerminal } from './Skeleton'
 import { targetAt } from './terminalTap'
 import { firstVisibleRow } from './terminalWindow'
+import { edgeColor } from './terminalEdge'
 import { ReadingView } from './ReadingView'
 import type { TranscriptEvent } from '@shared/transcript'
 import { agentCommands, opensTerminal } from '@shared/agent-commands'
@@ -58,6 +59,13 @@ const MORE_KEYS: [string, string][] = [
 ]
 
 const MIN_COLS = 20
+// Rolagem por toque nos agentes de tela cheia: linhas que cada volta da roda anda em cada agente (medido: o OpenCode
+// anda 3, o Codex 1; outro agente fica com 3), intervalo entre envios e a velocidade mínima (px/ms) do dedo ao soltar
+// para a rolagem seguir sozinha.
+const WHEEL_LINES: Record<string, number> = { opencode: 3, codex: 1 }
+const WHEEL_LINES_DEFAULT = 3
+const WHEEL_FLUSH_MS = 60
+const FLING_MIN_SPEED = 0.35
 const STOP_AFTER_SEND_MS = 1500
 const MIN_ROWS = 5
 
@@ -158,6 +166,8 @@ export function SessionView({ tab, device, connected, connection, feed, command,
       fontSize: 13,
       fontFamily: "'Cascadia Mono', 'Cascadia Code', Consolas, monospace",
       scrollback: 5000,
+      // A barra padrão (14px) sai da largura do terminal; no celular a rolagem é pelo toque e a barra só indica onde está.
+      scrollbar: { width: 5 },
       cursorBlink: false,
       disableStdin: true,
       ...currentTerminalLook(),
@@ -250,6 +260,12 @@ export function SessionView({ tab, device, connected, connection, feed, command,
       placing = requestAnimationFrame(() => { placing = 0; if (!disposed) placeClip() })
     }
     const placeEvents = [term.onWriteParsed(schedulePlace), term.onScroll(schedulePlace), term.onResize(schedulePlace)]
+    let painting = 0
+    const paintEdges = (): void => {
+      if (painting) return
+      painting = requestAnimationFrame(() => { painting = 0; if (!disposed) area.style.background = edgeColor(term) ?? '' })
+    }
+    const paintEvents = [term.onWriteParsed(paintEdges), term.onScroll(paintEdges), term.onResize(paintEdges)]
     const observer = new ResizeObserver(() => {
       const width = area.clientWidth
       const height = area.clientHeight
@@ -271,50 +287,131 @@ export function SessionView({ tab, device, connected, connection, feed, command,
     })
     observer.observe(area)
 
-    // O Codex abre na tela alternativa e rola o histórico ele mesmo, pela roda do mouse: ali o terminal não tem o
-    // que rolar. Arrastar o dedo vira a roda (SGR, como o xterm do PC manda), uma volta por linha arrastada.
+    // Arrastar o dedo rola, de um de três jeitos, conforme o que o programa pediu ao terminal:
+    // - tela cheia com mouse (OpenCode, Codex): a roda do mouse vai ao programa (SGR, como o xterm do PC manda). Uma volta
+    //   a cada tantas linhas arrastadas quanto ela anda naquele agente acompanha o dedo; as voltas vão juntas a cada 60 ms;
+    // - tela cheia sem mouse: setas para cima e para baixo, o que o xterm do PC manda com a roda nesse caso;
+    // - terminal normal (Claude, agy, PowerShell): o histórico está aqui e rola na hora, linha a linha.
+    // Ao soltar rápido, a rolagem segue um pouco, como uma lista do celular. O gesto é todo daqui: a rolagem por toque do
+    // próprio xterm (que mal acompanhava o dedo) não recebe o toque, para não rolar em dobro.
+    type ScrollMode = 'wheel' | 'arrows' | 'local'
     let touchY: number | null = null
+    let lastMove: { y: number; at: number; speed: number } | null = null
     let wheel = 0
     let wheelTimer: ReturnType<typeof setTimeout> | undefined
-    const appScrolls = (): boolean => term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode !== 'none'
+    let glide = 0
+    const scrollMode = (): ScrollMode => term.buffer.active.type !== 'alternate' ? 'local' : term.modes.mouseTrackingMode !== 'none' ? 'wheel' : 'arrows'
+    const lineHeight = (): number => term.dimensions?.css.cell.height || 16
+    const wheelLines = WHEEL_LINES[tab.agent?.kind ?? ''] ?? WHEEL_LINES_DEFAULT
+    const unit = (mode: ScrollMode): number => lineHeight() * (mode === 'wheel' ? wheelLines : 1)
     const flushWheel = (): void => {
       wheelTimer = undefined
-      // Quatro voltas por envio cabem no limite de 64 caracteres do comando keys.
-      const steps = Math.max(-4, Math.min(4, wheel))
+      const mode = scrollMode()
+      // Cabem no limite de 64 caracteres do comando keys: quatro voltas da roda ou vinte setas.
+      const max = mode === 'arrows' ? 20 : 4
+      const steps = Math.max(-max, Math.min(max, wheel))
       wheel -= steps
       if (steps && !disposed) {
-        const event = `\x1b[<${steps > 0 ? 64 : 65};${Math.ceil(term.cols / 2)};${Math.ceil(term.rows / 2)}M`
-        void send({ type: 'keys', tabId: tab.id, data: event.repeat(Math.abs(steps)) }).catch((error: Error) => onError(error.message))
+        const one = mode === 'arrows' ? (steps > 0 ? '\x1b[A' : '\x1b[B') : `\x1b[<${steps > 0 ? 64 : 65};${Math.ceil(term.cols / 2)};${Math.ceil(term.rows / 2)}M`
+        void send({ type: 'keys', tabId: tab.id, data: one.repeat(Math.abs(steps)) }).catch((error: Error) => onError(error.message))
       }
-      if (wheel) wheelTimer = setTimeout(flushWheel, 40)
+      if (wheel) wheelTimer = setTimeout(flushWheel, WHEEL_FLUSH_MS)
+    }
+    // Passos positivos mostram o que está acima (dedo para baixo puxa o conteúdo para baixo).
+    const scrollBy = (mode: ScrollMode, steps: number): void => {
+      if (!steps) return
+      if (mode === 'local') {
+        term.scrollLines(-steps)
+        return
+      }
+      wheel += steps
+      wheelTimer ??= setTimeout(flushWheel, 0)
+    }
+    const stopGlide = (): void => {
+      cancelAnimationFrame(glide)
+      glide = 0
     }
     const touchStart = (event: TouchEvent): void => {
+      stopGlide()
+      // Encostar o dedo segura a rolagem que ainda seguia do arrasto anterior.
+      wheel = 0
       touchY = event.touches.length === 1 ? event.touches[0]!.clientY : null
+      lastMove = touchY === null ? null : { y: touchY, at: event.timeStamp, speed: 0 }
+      if (touchY !== null) event.stopPropagation()
       // Tocar no terminal larga o campo: com ele focado, o teclado segura a tela e o navegador puxa o campo de volta
       // à vista, por cima da rolagem. O rascunho fica no estado; tocar no campo de novo retoma.
       if (document.activeElement === field.current) field.current?.blur()
     }
     const touchMove = (event: TouchEvent): void => {
-      if (touchY === null || !appScrolls()) return
-      const step = (term.dimensions?.css.cell.height || 16) * 1.2
-      const lines = Math.trunc((event.touches[0]!.clientY - touchY) / step)
-      if (!lines) return
-      touchY += lines * step
-      // Dedo para baixo puxa o conteúdo para baixo: mostra o que está acima, que é a roda para cima.
-      wheel += lines
-      wheelTimer ??= setTimeout(flushWheel, 0)
+      if (touchY === null) return
+      event.stopPropagation()
+      const y = event.touches[0]!.clientY
+      if (lastMove && event.timeStamp > lastMove.at) {
+        const speed = (y - lastMove.y) / (event.timeStamp - lastMove.at)
+        lastMove = { y, at: event.timeStamp, speed: lastMove.speed * 0.4 + speed * 0.6 }
+      }
+      const mode = scrollMode()
+      const step = unit(mode)
+      const steps = Math.trunc((y - touchY) / step)
+      if (!steps) return
+      touchY += steps * step
+      scrollBy(mode, steps)
     }
-    const touchEnd = (): void => { touchY = null }
+    const touchEnd = (event: TouchEvent): void => {
+      if (touchY === null) return
+      event.stopPropagation()
+      const speed = lastMove && event.timeStamp - lastMove.at < 80 ? lastMove.speed : 0
+      touchY = null
+      lastMove = null
+      if (Math.abs(speed) < FLING_MIN_SPEED) return
+      const mode = scrollMode()
+      if (mode !== 'local') {
+        // Inércia remota: a distância que o dedo ainda andaria em ~250 ms, no máximo 8 voltas.
+        const extra = Math.max(-8, Math.min(8, Math.round((speed * 250) / unit(mode))))
+        if (extra) { wheel += extra; wheelTimer ??= setTimeout(flushWheel, WHEEL_FLUSH_MS) }
+        return
+      }
+      // Inércia local: a velocidade cai um pouco a cada quadro, e cada linha inteira percorrida rola uma linha.
+      let velocity = speed
+      let carry = 0
+      let last = performance.now()
+      const frame = (now: number): void => {
+        const dt = Math.min(48, now - last)
+        last = now
+        carry += velocity * dt
+        const lines = Math.trunc(carry / lineHeight())
+        if (lines) { carry -= lines * lineHeight(); term.scrollLines(-lines) }
+        velocity *= Math.pow(0.94, dt / 16)
+        glide = Math.abs(velocity) > 0.05 && !disposed ? requestAnimationFrame(frame) : 0
+      }
+      glide = requestAnimationFrame(frame)
+    }
     // Toque em URL ou caminho de arquivo. O PC descobre o link no hover, antes do clique; no toque não há hover, então
     // o link é procurado na hora, na célula tocada.
-    const openAt = (clientX: number, clientY: number): void => {
-      if (Date.now() - oscOpened < 500 || term.hasSelection()) return
+    // Célula tocada (coluna e linha da tela, a partir de 0), já com a redução do tamanho do PC.
+    const cellAt = (clientX: number, clientY: number): { x: number; row: number } | null => {
       const screen = term.element?.querySelector<HTMLElement>('.xterm-screen')
       const box = screen?.getBoundingClientRect()
-      if (!box || !box.width || !box.height) return
+      if (!box || !box.width || !box.height) return null
       const x = Math.floor(((clientX - box.left) / box.width) * term.cols)
       const row = Math.floor(((clientY - box.top) / box.height) * term.rows)
-      if (x < 0 || x >= term.cols || row < 0 || row >= term.rows) return
+      return x < 0 || x >= term.cols || row < 0 || row >= term.rows ? null : { x, row }
+    }
+    // Com o mouse ligado pelo programa (menus e botões clicáveis do OpenCode, do agy…), o toque vira o mesmo clique que
+    // o xterm do PC manda: apertar e soltar o botão esquerdo na célula, no formato SGR. Aqui o xterm não manda nada
+    // sozinho (o terminal do celular não tem entrada direta, para o teclado não subir a cada toque).
+    const clickApp = (clientX: number, clientY: number): void => {
+      if (term.modes.mouseTrackingMode === 'none') return
+      const cell = cellAt(clientX, clientY)
+      if (!cell) return
+      const at = `${cell.x + 1};${cell.row + 1}`
+      void send({ type: 'keys', tabId: tab.id, data: `\x1b[<0;${at}M\x1b[<0;${at}m` }).catch((error: Error) => onError(error.message))
+    }
+    const openAt = (clientX: number, clientY: number): void => {
+      if (Date.now() - oscOpened < 500 || term.hasSelection()) return
+      const cell = cellAt(clientX, clientY)
+      if (!cell) return
+      const { x, row } = cell
       const buffer = term.buffer.active
       const target = targetAt(buffer, term.cols, x, buffer.viewportY + row)
       if (!target) return
@@ -345,10 +442,15 @@ export function SessionView({ tab, device, connected, connection, feed, command,
         under.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }))
         under.dispatchEvent(new MouseEvent('mouseup', mouse))
       }
+      clickApp(event.clientX, event.clientY)
       openAt(event.clientX, event.clientY)
     }
     // Clique de mouse (PC com a página do celular). Se o navegador também gerar o click depois do toque, ele já foi tratado.
-    const click = (event: MouseEvent): void => { if (Date.now() - touchTapped > 700) openAt(event.clientX, event.clientY) }
+    const click = (event: MouseEvent): void => {
+      if (Date.now() - touchTapped <= 700) return
+      clickApp(event.clientX, event.clientY)
+      openAt(event.clientX, event.clientY)
+    }
     element.addEventListener('pointerdown', pointerDown, { capture: true })
     element.addEventListener('pointerup', pointerUp, { capture: true })
     element.addEventListener('click', click)
@@ -385,8 +487,11 @@ export function SessionView({ tab, device, connected, connection, feed, command,
       disposed = true
       clearTimeout(resizeTimer)
       clearTimeout(wheelTimer)
+      cancelAnimationFrame(glide)
       cancelAnimationFrame(placing)
       for (const event of placeEvents) event.dispose()
+      for (const event of paintEvents) event.dispose()
+      cancelAnimationFrame(painting)
       element.removeEventListener('touchstart', touchStart, { capture: true })
       element.removeEventListener('touchmove', touchMove, { capture: true })
       element.removeEventListener('touchend', touchEnd, { capture: true })
@@ -583,7 +688,9 @@ export function SessionView({ tab, device, connected, connection, feed, command,
         }
         setDraft((current) => current || sent.text)
         setImages((current) => (current.length > 0 ? current : sent.images))
-        setComposerError(error.message)
+        // Sem conexão o aviso fica só na faixa do topo; repetido no campo, aparecia em dois lugares.
+        if (error.message === NO_CONNECTION) onError(error.message)
+        else setComposerError(error.message)
       })
       .finally(() => {
         setSending(false)

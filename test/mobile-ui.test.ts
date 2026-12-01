@@ -156,8 +156,10 @@ it('pareia no navegador, usa o mesmo PowerShell que o PC e funciona em celular, 
     // O campo esvazia no toque; se o PC não recebe, texto e imagem voltam para mandar de novo.
     await page.route('**/api/action', (route) => (route.request().postData()?.includes('"type":"send"') ? route.abort('connectionreset') : route.continue()))
     await page.getByRole('button', { name: 'Enviar', exact: true }).click()
-    // Sem resposta nenhuma do PC, o aviso é em português, e não o "Failed to fetch" do navegador.
-    await browserExpect(page.locator('.composer').getByRole('alert')).toHaveText('Sem conexão com o PC.')
+    // Sem resposta nenhuma do PC, o aviso é em português, e não o "Failed to fetch" do navegador. Ele fica só na faixa
+    // do topo: repetido dentro do campo, eram dois avisos iguais na mesma tela.
+    await browserExpect(page.locator('.error-banner')).toContainText('Sem conexão com o PC.')
+    await browserExpect(page.locator('.composer').getByRole('alert')).toHaveCount(0)
     await browserExpect(page.getByRole('textbox', { name: 'Mensagem para a sessão' })).toHaveValue("Write-Output 'OLHA_O_PRINT'")
     await browserExpect(page.getByRole('img', { name: 'Imagem anexada' })).toBeVisible()
     await page.unroute('**/api/action')
@@ -170,6 +172,8 @@ it('pareia no navegador, usa o mesmo PowerShell que o PC e funciona em celular, 
     await browserExpect(page.getByRole('textbox', { name: 'Mensagem para a sessão' })).toHaveValue('', { timeout: 1000 })
     await browserExpect(page.getByRole('img', { name: 'Imagem anexada' })).toHaveCount(0, { timeout: 1000 })
     await expect.poll(() => submitted.at(-1)?.text ?? '', { timeout: 10000 }).toBe("Write-Output 'OLHA_O_PRINT'")
+    // O PC voltou a responder: a faixa "Sem conexão" some sozinha, sem a pessoa dispensar.
+    await browserExpect(page.locator('.error-banner')).toHaveCount(0)
     await page.unroute('**/api/action')
     const [attached] = submitted.at(-1)!.images
     expect(attached).toMatch(/\\imagens\\print-\S+\.png$/)
@@ -357,11 +361,13 @@ it('pareia no navegador, usa o mesmo PowerShell que o PC e funciona em celular, 
     // Teclado e a fileira do ⋯ são passageiros: o terminal compartilhado (e a janela do PC) fica do mesmo tamanho, e
     // o celular esconde as linhas de cima, não a de baixo, onde está o cursor.
     const steady = runtime.sizes.current(tab.id)
+    // A linha do prompt, onde fica o cursor (a última com texto), continua dentro da área; quantas linhas vazias sobram
+    // embaixo dela depende da altura do terminal.
     const lastRowVisible = (): Promise<boolean> => page.evaluate(() => {
       const area = document.querySelector('.terminal-area')!.getBoundingClientRect()
-      const rows = document.querySelectorAll('.xterm-rows > div')
-      const last = rows[rows.length - 1]!.getBoundingClientRect()
-      return last.top >= area.top && last.bottom <= area.bottom + 1
+      const filled = [...document.querySelectorAll('.xterm-rows > div')].filter((r) => (r.textContent ?? '').trim() !== '')
+      const row = filled[filled.length - 1]!.getBoundingClientRect()
+      return row.top >= area.top && row.bottom <= area.bottom + 1
     })
     await page.setViewportSize({ width: 350, height: 420 })
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click()
