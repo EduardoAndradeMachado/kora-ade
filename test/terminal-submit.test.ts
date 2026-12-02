@@ -87,6 +87,28 @@ it('dois envios seguidos na mesma aba não se misturam: o segundo espera o prime
   expect(JSON.parse(/COLAGENS=(\{.*?\});/.exec(output())![1]!).pastes).toEqual(['A ', 'C:\\temp\\print-1.png', ' fim', 'B'])
 })
 
+it('o atalho de "enviar já" chega depois da última colagem e do Enter, nunca no meio da mensagem', async () => {
+  // Programa no lugar do agente que devolve tudo o que recebeu até o marcador, com os bytes de controle legíveis.
+  const RAW_PROGRAM = [
+    'process.stdin.setRawMode(true)',
+    "let received = ''",
+    "process.stdin.on('data', (chunk) => {",
+    '  received += chunk.toString()',
+    `  const end = received.indexOf(${JSON.stringify(END)})`,
+    '  if (end < 0) return',
+    "  process.stdout.write(`RECEBIDO=${JSON.stringify(received.slice(0, end))};`)",
+    '})',
+    "process.stdout.write('\\x1b[?2004hPRONTO;')"
+  ].join('\n')
+  const { terminals, id, output } = await open(RAW_PROGRAM, 200)
+  terminals.submit(id, 'A [Imagem 1] fim', 'claude', ['C:\\temp\\print-1.png'])
+  terminals.writeAfterSubmit(id, '\x18\x13')
+  setTimeout(() => terminals.write(id, END), 4000)
+  await expect.poll(() => output().includes('RECEBIDO='), { timeout: 30_000, interval: 50 }).toBe(true)
+  const received = JSON.parse(/RECEBIDO=(".*?");/.exec(output())![1]!) as string
+  expect(received.endsWith('fim\x1b[201~\r\x18\x13')).toBe(true)
+})
+
 it('no terminal comum o caminho vai depois do texto, para o shell não executar o print', async () => {
   expect(await pastesFor(undefined)).toEqual({ pastes: ['o que é isso? C:\\temp\\print-1.png C:\\temp\\print-2.png'], enter: true })
 })

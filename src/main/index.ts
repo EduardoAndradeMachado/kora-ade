@@ -257,6 +257,7 @@ const sessionHost = new SessionHost({
     agentAlive: () => agentAlive(tabId),
     submit: (text, images) => terminals.submit(tabId, text, agent.kind, images),
     keys: (data) => terminals.write(tabId, data),
+    keysAfterSubmit: (data) => terminals.writeAfterSubmit(tabId, data),
     activity: () => activities.get(tabId) ?? null,
     onActivity: (listener) => {
       const watch = (id: string, activity: AgentActivity | null): void => { if (id === tabId) listener(activity) }
@@ -1279,8 +1280,8 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('terminal:spawn', (_e, tab: TabRef, cols: number, rows: number, launch: Launch) => {
-    launchTerminal(tab, cols, rows, launch)
     const running = terminals.pids().has(tab.id)
+    launchTerminal(tab, cols, rows, launch)
     // Terminal que já rodava (o chat ou o celular o subiu): o tamanho do PC vale se o PC for o dono do tamanho; com o
     // celular usando, fica o dele.
     if (running && terminals.pids().has(tab.id)) mobileRuntime!.desktopSize(tab.id, { cols, rows })

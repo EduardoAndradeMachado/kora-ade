@@ -57,7 +57,8 @@
 
 .kchat-user { display: flex; flex-direction: column; align-items: flex-end; margin: 32px 0 14px; }
 .kchat-user:first-child, .kchat-edge + .kchat-user, .kchat-older + .kchat-user { margin-top: 8px; }
-.kchat-user.sending { opacity: .55; }
+.kchat-user.sending .kchat-bubble { opacity: .55; }
+.kchat-agent-queue { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11.5px; color: var(--muted-foreground); }
 .kchat-bubble { max-width: 72%; background: var(--kchat-bubble); border: 1px solid var(--kchat-bubble-border); border-radius: 18px 18px 6px 18px; padding: 10px 16px; font-family: var(--kchat-text-font); font-size: var(--kchat-size, 14.5px); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .kchat-attach { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 11.5px; color: var(--muted-foreground); }
 .kchat-attach svg { width: 13px; height: 13px; }
@@ -183,7 +184,7 @@
 .kchat-send svg { width: 15px; height: 15px; }
 .kchat-send:disabled { background: color-mix(in oklab, var(--foreground) 7%, transparent); color: var(--muted-foreground); }
 .kchat-send.stop { background: var(--brand-amber); color: var(--brand-ink); }
-.kchat-turn-action { margin-left: 6px; height: 22px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border); font-size: 11.5px; color: var(--muted-foreground); }
+.kchat-turn-action { flex-shrink: 0; margin-left: 6px; height: 22px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border); font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; }
 .kchat-turn-action:hover { color: var(--foreground); background: var(--secondary); }
 /* Microfone gravando: o ícone preenchido, como os outros estados ativos. */
 .kchat-icon-btn.mic-on svg rect { fill: currentColor; fill-opacity: 1; }
@@ -338,9 +339,6 @@
 /* Áudio guardado (gravação interrompida ao sair): fica ao lado do enviar até transcrever ou descartar. */
 .kchat-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--brand-amber); white-space: nowrap; }
 .kchat-saved .mic-on svg { width: 14px; height: 14px; }
-/* Fila com mais de uma mensagem: manda todas juntas. */
-.kchat-queue-all { margin-left: 8px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--brand-amber); background: color-mix(in oklab, var(--brand-amber) 12%, transparent); transition: background .12s; }
-.kchat-queue-all:hover { background: color-mix(in oklab, var(--brand-amber) 22%, transparent); }
 /* Gravando no celular: o X fica na ponta esquerda, a onda ocupa o meio e o ✓ é grande o bastante para o dedo. */
 .kchat.compact .kchat-composer.recording .kchat-input-btns { justify-content: flex-start; }
 .kchat.compact .kchat-composer.recording .kchat-rec { flex: 1; min-width: 0; }
@@ -358,4 +356,6 @@
   .kchat.compact .kchat-input-btns { order: 5; height: 40px; margin-left: auto; }
   .kchat.compact .kchat-composer.recording .kchat-input-lead { display: none; }
   .kchat.compact .kchat-composer.recording .kchat-input-btns { flex: 1; margin-left: 0; }
+  /* Gravando, o texto escrito continua à vista em cima e só a fileira de baixo vira a da gravação (X, onda, ✓). */
+  .kchat.compact .kchat-composer.recording textarea { display: block; }
 }

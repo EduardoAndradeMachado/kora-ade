@@ -9,6 +9,8 @@ function lens(kind: AgentKind = 'claude', options: { running?: boolean; activity
   launched: number
   typed: { text: string; images: string[] }[]
   keys: string[]
+  // O que foi digitado e as teclas que esperam o envio terminar, na ordem em que a lente pediu.
+  order: string[]
   setActivity(activity: AgentActivity | null): void
   setAlive(alive: boolean): void
   events: SessionEvent[]
@@ -17,7 +19,7 @@ function lens(kind: AgentKind = 'claude', options: { running?: boolean; activity
   let activity = options.activity ?? null
   let alive = options.alive ?? true
   const listeners = new Set<(activity: AgentActivity | null) => void>()
-  const result = { launched: 0, typed: [] as { text: string; images: string[] }[], keys: [] as string[], events: [] as SessionEvent[] }
+  const result = { launched: 0, typed: [] as { text: string; images: string[] }[], keys: [] as string[], order: [] as string[], events: [] as SessionEvent[] }
   const deps: LensDeps = {
     ensureTerminal: async () => {
       if (!running) {
@@ -26,8 +28,12 @@ function lens(kind: AgentKind = 'claude', options: { running?: boolean; activity
       }
     },
     agentAlive: () => alive,
-    submit: (text, images) => result.typed.push({ text, images }),
+    submit: (text, images) => {
+      result.typed.push({ text, images })
+      result.order.push(`digitou:${text}`)
+    },
     keys: (data) => result.keys.push(data),
+    keysAfterSubmit: (data) => result.order.push(`depois:${data}`),
     activity: () => activity,
     onActivity: (listener) => {
       listeners.add(listener)
@@ -40,6 +46,7 @@ function lens(kind: AgentKind = 'claude', options: { running?: boolean; activity
     get launched() { return result.launched },
     typed: result.typed,
     keys: result.keys,
+    order: result.order,
     events: result.events,
     // Como o detector real: só avisa quando a atividade muda.
     setActivity: (next) => {
@@ -54,6 +61,25 @@ function lens(kind: AgentKind = 'claude', options: { running?: boolean; activity
 afterEach(() => { vi.useRealTimers() })
 
 describe('chat como lente do terminal', () => {
+  it('"enviar já" põe a mensagem na fila do agente e manda o atalho dele depois da colagem; sem atalho, só enfileira', async () => {
+    const claude = lens('claude')
+    await claude.lens.start()
+    await claude.lens.command({ type: 'prompt', text: 'para e faz isso', images: [], now: true })
+    await claude.lens.command({ type: 'send-now' })
+    expect(claude.order).toEqual(['digitou:para e faz isso', 'depois:\x18\x13', 'depois:\x18\x13'])
+    expect(claude.lens.snapshot().capabilities.sendNow).toBe(true)
+    const agy = lens('antigravity')
+    await agy.lens.start()
+    await agy.lens.command({ type: 'send-now' })
+    expect(agy.order).toEqual(['depois:\x1bm'])
+    const codex = lens('codex')
+    await codex.lens.start()
+    await codex.lens.command({ type: 'prompt', text: 'oi', images: [], now: true })
+    await codex.lens.command({ type: 'send-now' })
+    expect(codex.order).toEqual(['digitou:oi'])
+    expect(codex.lens.snapshot().capabilities.sendNow).toBe(false)
+  })
+
   it('abrir com a aba suspensa sobe o terminal; com ele rodando, não sobe outro', async () => {
     const parado = lens('claude', { running: false })
     await parado.lens.start()

@@ -20,6 +20,9 @@ import './chat.css'
 
 const PAGE = 40
 const STICK_PX = 120
+// Folga entre a mensagem recém-enviada e o topo da lista; com o botão Terminal flutuando ali, ela para abaixo dele.
+const TO_TOP_MARGIN_PX = 16
+const TO_TOP_UNDER_BUTTON_PX = 48
 // Arquivo que o agente mantém aberto nem sempre avisa a pasta no Windows: com ele trabalhando, confere sozinho.
 const WORKING_POLL_MS = 3000
 
@@ -280,7 +283,8 @@ const CHORD_MS = 1500
 
 const conversations = new Map<string, { items: TranscriptItem[]; start: number; end: number; older: 'idle' | 'done' }>()
 
-type Pending = { id: number; uuid: string; text: string }
+// queued: saiu com o agente trabalhando, e espera na fila dele.
+type Pending = { id: number; uuid: string; text: string; queued: boolean }
 type Queued = { id: number; text: string; images: string[] }
 const PENDING_TIMEOUT_MS = 30_000
 
@@ -337,6 +341,28 @@ function TokenBackdrop({ input, text, tokens }: { input: React.RefObject<HTMLTex
 }
 // Fila de cada aba, fora do componente: trocar de conversa no celular (que monta o chat de novo) não a perde.
 const queues = new Map<string, Queued[]>()
+// A fila também fica no aparelho: fechar o app (ou o Android recarregar a página) não pode sumir com ela. Guardada há
+// muito tempo (aba esquecida), ela não sai sozinha dias depois: fica para trás.
+const QUEUE_KEY = (tabId: string): string => `kchat-fila:${tabId}`
+const QUEUE_MAX_AGE_MS = 12 * 60 * 60_000
+function savedQueue(tabId: string): Queued[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(QUEUE_KEY(tabId)) ?? 'null')
+    if (!value || typeof value !== 'object' || !('at' in value) || !('items' in value)) return []
+    const { at, items } = value as { at: unknown; items: unknown }
+    if (typeof at !== 'number' || Date.now() - at > QUEUE_MAX_AGE_MS || !Array.isArray(items)) {
+      localStorage.removeItem(QUEUE_KEY(tabId))
+      return []
+    }
+    return items.flatMap((item: Partial<Queued>): Queued[] => (typeof item?.text === 'string' && Array.isArray(item.images) ? [{ id: nextMessage++, text: item.text, images: item.images.filter((i): i is string => typeof i === 'string') }] : []))
+  } catch { return [] }
+}
+function saveQueue(tabId: string, queue: Queued[]): void {
+  try {
+    if (queue.length === 0) localStorage.removeItem(QUEUE_KEY(tabId))
+    else localStorage.setItem(QUEUE_KEY(tabId), JSON.stringify({ at: Date.now(), items: queue.map(({ text, images }) => ({ text, images })) }))
+  } catch { /* sem armazenamento, a fila vale até fechar o app */ }
+}
 // Rascunho de cada aba (texto, imagens e a numeração delas): trocar para o terminal ou para outra conversa desmonta o
 // chat, e voltar não pode apagar o que estava escrito.
 const drafts = new Map<string, { text: string; attachments: Attachment[]; count: number }>()
@@ -368,6 +394,8 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
   // Com o estado guardado na tela, a sessão ainda está abrindo: nada de "Trabalhando" nem envio até ela responder.
   const status = session.stale ? 'starting' : snap?.status ?? 'starting'
   const working = status === 'working'
+  const workingRef = useRef(working)
+  workingRef.current = working
   const resolvePath = useMemo(() => cachedResolver(projectId, (text) => bridge.resolvePath(projectId, text, tabId)), [bridge, projectId, tabId])
   const cacheKey = `${tabId}:${agent.sessionId}`
   const cached = conversations.get(cacheKey)
@@ -388,10 +416,11 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
   const attachmentsRef = useRef(attachments)
   attachmentsRef.current = attachments
   const [dragOver, setDragOver] = useState(false)
-  const [queue, setQueueState] = useState<Queued[]>(() => queues.get(tabId) ?? [])
+  const [queue, setQueueState] = useState<Queued[]>(() => queues.get(tabId) ?? savedQueue(tabId))
   const setQueue = (update: (cur: Queued[]) => Queued[]): void => setQueueState((cur) => {
     const next = update(cur)
     queues.set(tabId, next)
+    saveQueue(tabId, next)
     return next
   })
   const [workingSince, setWorkingSince] = useState<number | null>(null)
@@ -405,6 +434,9 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
   // Conversa que volta do cache (o celular monta o chat de novo a cada troca) abre nas mensagens mais recentes: sem a
   // âncora, a lista recém-montada está no topo e a regra de "descer só se já estava no fim" a deixava lá.
   const anchor = useRef<{ kind: 'bottom' } | { kind: 'keep'; height: number; top: number } | null>(cached ? { kind: 'bottom' } : null)
+  // Depois de um envio desta tela: a última mensagem da pessoa fica perto do topo (fitSpacer).
+  const toTop = useRef(false)
+  const spacer = useRef<HTMLDivElement>(null)
   const generation = useRef(0)
   const following = useRef<Promise<void> | null>(null)
   const again = useRef(false)
@@ -471,7 +503,7 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
         if (arrived.length) setPending((cur) => {
           let left = cur.filter((p) => !arrived.includes(p.text.trim()))
           // O agente grava a mensagem do jeito dele (com imagem, o Claude põe [Image #1] no lugar do caminho): cada
-          // mensagem que chegou sem par tira o balão mais antigo, senão ele ficaria preso e seguraria a fila.
+          // mensagem que chegou sem par tira o balão mais antigo, senão ele ficaria preso na tela.
           const unmatched = arrived.filter((text) => !cur.some((p) => p.text.trim() === text)).length
           if (unmatched) left = left.slice(Math.min(unmatched, left.length))
           return left.length === cur.length ? cur : left
@@ -521,15 +553,41 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
     return () => clearInterval(timer)
   }, [working, loading, follow])
 
+  // Mensagem que a pessoa acabou de mandar sobe para perto do topo e a resposta aparece embaixo dela, como nos apps de
+  // chat: um espaço no fim da lista completa a altura da tela. Ele encolhe conforme a resposta cresce e some quando ela
+  // passa da tela; daí em diante a lista acompanha o fim, como sempre.
+  const fitSpacer = useCallback((): void => {
+    const el = list.current
+    const gap = spacer.current
+    if (!el || !gap) return
+    const bubbles = el.querySelectorAll<HTMLElement>('.kchat-user')
+    const last = bubbles[bubbles.length - 1]
+    if (!toTop.current || !last) {
+      gap.style.height = '0px'
+      return
+    }
+    const top = last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    const below = el.scrollHeight - gap.offsetHeight - top
+    gap.style.height = `${Math.max(0, el.clientHeight - below - (modeButton ? TO_TOP_UNDER_BUTTON_PX : TO_TOP_MARGIN_PX))}px`
+  }, [modeButton])
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    const observer = new ResizeObserver(fitSpacer)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [fitSpacer])
+
   useLayoutEffect(() => {
     const el = list.current
     if (!el) return
+    fitSpacer()
     const want = anchor.current ?? (nearBottom() ? { kind: 'bottom' as const } : null)
     if (!want) return
     anchor.current = null
     if (want.kind === 'bottom') el.scrollTop = el.scrollHeight
     else el.scrollTop = want.top + el.scrollHeight - want.height
-  }, [items, pending])
+  }, [items, pending, working, fitSpacer])
 
   // Voltando a esta aba, a conversa abre nas mensagens mais recentes: no PC o chat fica montado enquanto escondido e
   // guardava a rolagem de quando a pessoa saiu.
@@ -596,8 +654,7 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
       sendWhenReady.current = now ? 'now' : 'queue'
       return
     }
-    // O agente espera uma resposta no terminal: digitar agora cairia na pergunta e o Enter escolheria uma opção. A
-    // mensagem fica na fila e sai quando ele voltar a ficar livre.
+    // O agente espera uma resposta no terminal: forçar agora cairia no pedido e o Enter escolheria uma opção.
     if (now && askingInTerminal) {
       setError('O agente está esperando sua resposta no terminal: responda lá primeiro.')
       return
@@ -605,8 +662,9 @@ export function ChatView({ bridge, compact = false, modeButton = true, fontSize,
     setDraft('')
     setAttachments([])
     imageCount.current = 0
-    // Com o agente trabalhando (ou esperando no terminal), o enviar comum põe na fila; sai sozinho quando ele estiver livre.
-    if ((working || askingInTerminal) && !now) {
+    // Como no terminal: com o agente trabalhando, a mensagem vai na hora e entra na fila do próprio agente. Só fica aqui,
+    // na fila do chat, enquanto um pedido dele estiver aberto no terminal; sai sozinha quando ele for respondido.
+    if (askingInTerminal) {
       setQueue((cur) => [...cur, { id: nextMessage++, text, images }])
       return
     }
@@ -627,14 +685,19 @@ ${shifted}` : shifted))
     const id = nextMessage++
     const uuid = newMessageId()
     const drop = (): void => setPending((cur) => cur.filter((p) => p.id !== id))
-    // Comando de barra (/compact, /clear) não vira mensagem na conversa: o balão dele nunca sairia e seguraria a fila.
+    // Comando de barra (/compact, /clear) não vira mensagem na conversa: o balão dele nunca sairia.
     if (text && !text.startsWith('/')) {
-      setPending((cur) => [...cur, { id, uuid, text }])
-      // Mensagem que não aparece no arquivo (engolida por um diálogo do terminal, agente que só grava no fim do turno)
-      // não pode segurar a fila para sempre.
-      setTimeout(drop, PENDING_TIMEOUT_MS)
+      setPending((cur) => [...cur, { id, uuid, text, queued: workingRef.current }])
+      // Com o agente trabalhando, a mensagem espera na fila dele e o balão fica. Parado e sem ela no arquivo (engolida por
+      // um diálogo do terminal), o balão sai depois de um tempo.
+      const settle = (): void => {
+        if (workingRef.current) setTimeout(settle, PENDING_TIMEOUT_MS)
+        else drop()
+      }
+      setTimeout(settle, PENDING_TIMEOUT_MS)
     }
     anchor.current = { kind: 'bottom' }
+    toTop.current = true
     session.run({ type: 'prompt', text, images, uuid, ...(now ? { now: true } : {}) }).catch(() => {
       drop()
       backToDraft(text, images)
@@ -642,32 +705,14 @@ ${shifted}` : shifted))
   }
   const dispatchRef = useRef(dispatch)
   dispatchRef.current = dispatch
-  // Fim do turno: a primeira da fila sai, como no terminal. A seguinte espera o turno dela acabar. Mensagem enviada ainda
-  // sem aparecer no arquivo segura a fila: entre o Enter e o detector ver o turno novo, o agente parece parado.
+  // Pedido do terminal respondido: o que ficou na fila do chat vai para a fila do agente, na ordem. Só com a conversa
+  // carregada: sem ela não dá para saber se ainda há um pedido aberto (a fila guardada volta antes da conversa).
   useEffect(() => {
-    if (status !== 'idle' || askingInTerminal || session.stale || queue.length === 0 || pending.length > 0) return
+    if (loading || askingInTerminal || session.stale || !snap || status === 'starting' || queue.length === 0) return
     const [first, ...rest] = queue
     setQueue(() => rest)
     dispatchRef.current(first!.text, first!.images, false)
-  }, [status, askingInTerminal, session.stale, queue, pending.length])
-  const sendQueuedNow = (item: Queued): void => {
-    if (askingInTerminal) return setError('O agente está esperando sua resposta no terminal: responda lá primeiro.')
-    setQueue((cur) => cur.filter((q) => q.id !== item.id))
-    dispatch(item.text, item.images, working)
-  }
-  // A fila inteira de uma vez, como uma mensagem só, na ordem em que entrou.
-  const sendAllQueuedNow = (): void => {
-    if (askingInTerminal) return setError('O agente está esperando sua resposta no terminal: responda lá primeiro.')
-    const all = queue
-    setQueue(() => [])
-    let offset = 0
-    const texts = all.map((q) => {
-      const text = shiftImageTokens(q.text.trim(), offset)
-      offset += q.images.length
-      return text
-    })
-    dispatch(texts.filter(Boolean).join('\n\n'), all.flatMap((q) => q.images), working)
-  }
+  }, [loading, status, askingInTerminal, session.stale, snap, queue])
   const editQueued = (item: Queued): void => {
     setQueue((cur) => cur.filter((q) => q.id !== item.id))
     backToDraft(item.text, item.images)
@@ -678,14 +723,19 @@ ${shifted}` : shifted))
   const toBackground = (): void => void session.run({ type: 'background' }).catch(() => {})
   // Ctrl+X seguido de Ctrl+S (como no Claude): o primeiro só marca, o corte do Ctrl+X continua normal.
   const chordX = useRef(0)
-  // Atalhos do terminal que valem no chat: Ctrl+Enter e Ctrl+X Ctrl+S enviam já; Ctrl+B manda para o segundo plano.
+  // Atalhos do terminal que valem no chat: Ctrl+Enter e Ctrl+X Ctrl+S enviam já (com o campo vazio, mandam o que está na
+  // fila do agente); Ctrl+B manda para o segundo plano.
+  const sendNowKey = (): void => {
+    if (draft.trim() || !working) return send(true)
+    if (snap?.capabilities.sendNow && !askingInTerminal) void session.run({ type: 'send-now' }).catch(() => {})
+  }
   const shortcut = (e: React.KeyboardEvent): boolean => {
     const ctrl = e.ctrlKey || e.metaKey
     if (!ctrl) return false
     const key = e.key.toLowerCase()
     if (key === 'enter') {
       e.preventDefault()
-      send(true)
+      sendNowKey()
       return true
     }
     if (key === 'x') {
@@ -695,7 +745,7 @@ ${shifted}` : shifted))
     if (key === 's' && Date.now() - chordX.current < CHORD_MS) {
       e.preventDefault()
       chordX.current = 0
-      send(true)
+      sendNowKey()
       return true
     }
     if (key === 'b' && working && snap?.capabilities.background) {
@@ -912,6 +962,7 @@ ${shifted}` : shifted))
             {pending.filter((p) => p.text).map((p) => (
               <div key={`p${p.id}`} className="kchat-user sending">
                 <div className="kchat-bubble"><WithImageChips text={p.text} /></div>
+                {working && p.queued && <span className="kchat-agent-queue">Na fila do {agentName}{snap?.capabilities.sendNow && <button type="button" className="kchat-queue-now" data-tip="Enviar já" data-tip-detail="Interrompe o que o agente está fazendo e manda o que está na fila dele agora, como o atalho do terminal." onClick={() => void session.run({ type: 'send-now' }).catch(() => {})}>Enviar já</button>}</span>}
               </div>
             ))}
             {working && !liveSteps && (
@@ -922,6 +973,7 @@ ${shifted}` : shifted))
               </p>
             )}
             {askingInTerminal && <p className="kchat-turn live" role="status"><Icon name="cadeado" active />Esperando sua resposta no terminal<button type="button" className="kchat-turn-action" onClick={onTerminal}>Abrir o terminal</button></p>}
+            <div ref={spacer} className="kchat-spacer" aria-hidden="true" />
           </>}
         </div>
       </div>
@@ -951,14 +1003,13 @@ ${shifted}` : shifted))
           <div className="kchat-composer-wrap">
             {queue.length > 0 && (
               <div className="kchat-queue" aria-label="Mensagens na fila">
-                <span className="kchat-queue-label">Na fila{queue.length > 1 && <button type="button" className="kchat-queue-all" data-tip="Enviar todas" data-tip-detail="Manda as mensagens da fila juntas, como uma só, na ordem em que entraram." onClick={sendAllQueuedNow}>Enviar todas</button>}</span>
+                <span className="kchat-queue-label">Esperando você responder no terminal: depois vão para o {agentName}</span>
                 {queue.map((item) => (
                   <div key={item.id} className="kchat-queue-item">
                     <button type="button" className="kchat-queue-text" data-tip="Editar" data-tip-detail="Volta para o campo e sai da fila." onClick={() => editQueued(item)}>
                       {item.text || `${item.images.length} ${item.images.length === 1 ? 'imagem' : 'imagens'}`}
                       {item.text && item.images.length > 0 && <span className="kchat-queue-extra"> · {item.images.length} {item.images.length === 1 ? 'imagem' : 'imagens'}</span>}
                     </button>
-                    <button type="button" className="kchat-queue-now" data-tip="Enviar já" data-tip-detail="Manda agora para o terminal, sem esperar o turno acabar: o agente recebe como se você digitasse lá." onClick={() => sendQueuedNow(item)}>Enviar já</button>
                     <button type="button" className="kchat-queue-remove" aria-label="Tirar da fila" data-tip="Tirar da fila" onClick={() => setQueue((cur) => cur.filter((q) => q.id !== item.id))}><Icon name="fechar" /></button>
                   </div>
                 ))}
@@ -1047,7 +1098,7 @@ ${shifted}` : shifted))
                   {working && !canSend && dictation.phase === 'idle'
                     ? <button type="button" className="kchat-send stop" aria-label="Interromper" data-tip="Interromper" data-tip-shortcut="Esc" onClick={interrupt}><Icon name="parar" /></button>
                     : <>
-                      <button type="button" className="kchat-send" aria-label={working ? 'Pôr na fila' : 'Enviar'} data-tip={working ? 'Pôr na fila' : 'Enviar'} data-tip-detail={working ? 'Sai quando o agente terminar o turno; na fila dá para mandar já.' : undefined} data-tip-shortcut="Enter" disabled={!canSend} onClick={() => send()}><Icon name="setaCima" /></button>
+                      <button type="button" className="kchat-send" aria-label="Enviar" data-tip="Enviar" data-tip-detail={working ? 'Entra na fila do agente, como se você digitasse no terminal.' : undefined} data-tip-shortcut="Enter" disabled={!canSend} onClick={() => send()}><Icon name="setaCima" /></button>
                     </>}
                 </div>
               </div>

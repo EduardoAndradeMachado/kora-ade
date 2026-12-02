@@ -251,6 +251,18 @@ export class Terminals {
     this.submitting.set(id, now + enter + IMAGE_PASTE_GAP_MS)
   }
 
+  // Teclas que só podem chegar depois do envio em andamento: no meio da colagem, elas a estragariam.
+  writeAfterSubmit(id: string, data: string): void {
+    const proc = this.sessions.get(id)
+    if (!proc) return
+    const now = Date.now()
+    const wait = Math.max(0, (this.submitting.get(id) ?? 0) - now)
+    setTimeout(() => {
+      if (this.sessions.get(id) === proc) proc.write(data)
+    }, wait)
+    this.submitting.set(id, now + wait + IMAGE_PASTE_GAP_MS)
+  }
+
   pids(): Map<string, number> {
     return new Map([...this.sessions].map(([id, proc]) => [id, proc.pid]))
   }

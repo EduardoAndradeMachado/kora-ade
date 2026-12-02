@@ -16,6 +16,8 @@ export interface AgentCapabilities {
   images: boolean
   // Mandar para o segundo plano o que roda em primeiro plano (o Ctrl+B do terminal).
   background: boolean
+  // Forçar a saída do que está na fila do agente, interrompendo o turno (o atalho de "enviar já" do TUI dele).
+  sendNow: boolean
 }
 
 export type SessionStatus = 'starting' | 'idle' | 'working'
@@ -37,8 +39,10 @@ const text = z.string().max(32768)
 
 // Da interface para a lente, conferido no main.
 export const SessionCommandSchema = z.discriminatedUnion('type', [
-  // now: "enviar já" com o agente trabalhando. uuid: id da mensagem escolhido pela tela.
+  // now: a mensagem entra na fila do agente e já sai, interrompendo o turno. uuid: id da mensagem escolhido pela tela.
   z.object({ type: z.literal('prompt'), text, images: z.array(z.string().min(1).max(4096)).max(10).default([]), now: z.boolean().optional(), uuid: z.string().uuid().optional() }),
+  // O que já está na fila do agente sai agora.
+  z.object({ type: z.literal('send-now') }),
   z.object({ type: z.literal('interrupt') }),
   z.object({ type: z.literal('background') })
 ])
