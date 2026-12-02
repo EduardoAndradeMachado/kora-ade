@@ -714,11 +714,10 @@ function launchTerminal(tab: TabRef, cols: number, rows: number, launch: Launch)
     startup = agent.kind === 'codex' ? { kind: 'codex', mode: 'resume', sessionId: agent.sessionId } : { kind: agent.kind, mode: 'resume', sessionId: agent.sessionId, ...(flags ? { flags } : {}) }
   }
   // Retomar a mesma conversa com o agente ainda rodando (o chat já subiu o terminal, ou outro aparelho): não derruba e
-  // sobe de novo, só ajusta o tamanho. Dois "resume" da mesma conversa brigariam pelo arquivo dela.
-  if (launch.type === 'resume' && terminals.pids().has(tab.id) && (agentAlive(tab.id) || Date.now() - (spawnedAt.get(tab.id) ?? 0) < AGENT_STARTING_MS)) {
-    terminals.resize(tab.id, cols, rows)
-    return
-  }
+  // sobe de novo. Dois "resume" da mesma conversa brigariam pelo arquivo dela. O tamanho fica com quem está usando o
+  // terminal (mobileRuntime.sizes): redimensionar daqui para o tamanho do PC, com o celular desenhando em outro, fazia o
+  // agente redesenhar na largura errada e embaralhava a tela do celular.
+  if (launch.type === 'resume' && terminals.pids().has(tab.id) && (agentAlive(tab.id) || Date.now() - (spawnedAt.get(tab.id) ?? 0) < AGENT_STARTING_MS)) return
   // A interface pode achar que a aba está adormecida enquanto o pty antigo ainda vive; o pedido novo substitui o
   // antigo em vez de falhar.
   terminals.kill(tab.id)
@@ -1281,7 +1280,11 @@ function registerIpc(): void {
 
   ipcMain.handle('terminal:spawn', (_e, tab: TabRef, cols: number, rows: number, launch: Launch) => {
     launchTerminal(tab, cols, rows, launch)
-    mobileRuntime!.launched(tab.id, DESKTOP, { cols, rows })
+    const running = terminals.pids().has(tab.id)
+    // Terminal que já rodava (o chat ou o celular o subiu): o tamanho do PC vale se o PC for o dono do tamanho; com o
+    // celular usando, fica o dele.
+    if (running && terminals.pids().has(tab.id)) mobileRuntime!.desktopSize(tab.id, { cols, rows })
+    else mobileRuntime!.launched(tab.id, DESKTOP, { cols, rows })
   })
   ipcMain.handle('clipboard:save-image', (_e, bytes: Uint8Array, mime: string) =>
     savePastedImage(join(app.getPath('temp'), 'kora-paste'), bytes, mime)
