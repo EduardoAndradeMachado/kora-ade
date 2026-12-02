@@ -93,8 +93,8 @@ export function modelStats(
 
 interface Tally {
   sessionId: string
-  responses: { at: number; outputTokens: number }[]
-  subagentResponses: { at: number; outputTokens: number }[]
+  responses: { at: number; outputTokens: number; tps: number | null }[]
+  subagentResponses: { at: number; outputTokens: number; tps: number | null }[]
   turns: number
   interruptions: number
   subagents: number
@@ -102,20 +102,25 @@ interface Tally {
   contextWindow: unknown
 }
 
-const lastOf = (rs: { at: number; outputTokens: number }[]): string => {
-  const r = rs.at(-1)
-  return r ? `${r.at}:${r.outputTokens}` : '-'
+// Resumo das respostas numa passada só: a contagem e a última não bastam, porque a velocidade de uma resposta antiga muda
+// quando chega o registro de tempo dela, sem mudar tokens nem horário. Somar é barato mesmo com dezenas de milhares.
+const digest = (rs: Tally['responses']): string => {
+  let tokens = 0
+  let tps = 0
+  for (const r of rs) {
+    tokens += r.outputTokens
+    tps += r.tps ?? 0
+  }
+  const last = rs.at(-1)
+  return `${rs.length}:${tokens}:${tps}:${last ? `${last.at}:${last.outputTokens}` : '-'}`
 }
 
-// As respostas só entram no fim (a resposta em andamento atualiza a última): contagem, última resposta e contadores
-// bastam para saber se a leitura nova mudou algo, sem comparar dezenas de milhares de itens.
+// Diz se a leitura nova mudou algo que a tela mostra, sem comparar item a item.
 export function sameMetrics(a: Tally, b: Tally): boolean {
   return (
     a.sessionId === b.sessionId &&
-    a.responses.length === b.responses.length &&
-    a.subagentResponses.length === b.subagentResponses.length &&
-    lastOf(a.responses) === lastOf(b.responses) &&
-    lastOf(a.subagentResponses) === lastOf(b.subagentResponses) &&
+    digest(a.responses) === digest(b.responses) &&
+    digest(a.subagentResponses) === digest(b.subagentResponses) &&
     a.turns === b.turns &&
     a.interruptions === b.interruptions &&
     a.subagents === b.subagents &&

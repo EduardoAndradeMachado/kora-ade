@@ -42,8 +42,8 @@ describe('modelStats', () => {
 describe('sameMetrics', () => {
   const base = {
     sessionId: 's',
-    responses: [{ at: 1, outputTokens: 10 }, { at: 2, outputTokens: 20 }],
-    subagentResponses: [{ at: 1, outputTokens: 5 }],
+    responses: [{ at: 1, outputTokens: 10, tps: 50 }, { at: 2, outputTokens: 20, tps: null }],
+    subagentResponses: [{ at: 1, outputTokens: 5, tps: null }],
     turns: 2,
     interruptions: 0,
     subagents: 1,
@@ -54,10 +54,13 @@ describe('sameMetrics', () => {
     expect(sameMetrics(base, structuredClone(base))).toBe(true)
   })
   it('resposta nova, resposta em andamento que cresceu, subagente novo ou outra sessão mudam', () => {
-    expect(sameMetrics(base, { ...base, responses: [...base.responses, { at: 3, outputTokens: 1 }] })).toBe(false)
-    expect(sameMetrics(base, { ...base, responses: [base.responses[0]!, { at: 2, outputTokens: 99 }] })).toBe(false)
-    expect(sameMetrics(base, { ...base, subagentResponses: [...base.subagentResponses, { at: 4, outputTokens: 1 }] })).toBe(false)
+    expect(sameMetrics(base, { ...base, responses: [...base.responses, { at: 3, outputTokens: 1, tps: null }] })).toBe(false)
+    expect(sameMetrics(base, { ...base, responses: [base.responses[0]!, { at: 2, outputTokens: 99, tps: null }] })).toBe(false)
+    expect(sameMetrics(base, { ...base, subagentResponses: [...base.subagentResponses, { at: 4, outputTokens: 1, tps: null }] })).toBe(false)
     expect(sameMetrics(base, { ...base, turns: 3 })).toBe(false)
     expect(sameMetrics(base, { ...base, sessionId: 't' })).toBe(false)
+  })
+  it('a velocidade de uma resposta antiga corrigida pelo registro de tempo dela muda', () => {
+    expect(sameMetrics(base, { ...base, responses: [{ at: 1, outputTokens: 10, tps: 100 }, base.responses[1]!] })).toBe(false)
   })
 })
