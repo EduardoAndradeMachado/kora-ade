@@ -1,0 +1,357 @@
+/* Chat das abas de agente (PC e celular): a conversa lida do arquivo do agente; o envio é digitado no terminal dele. */
+.kchat {
+  --kchat-faint: #8b909a;
+  --kchat-bubble: #eef0f3;
+  --kchat-bubble-border: #e3e6eb;
+  --kchat-rail: #e3e6eb;
+  --kchat-pre: #f1f2f5;
+  --kchat-menu-shadow: 0 8px 28px #0000001f, 0 1px 3px #00000014;
+  /* Caixinha de cada ferramenta no bloco aberto: um tom acima do fundo, para agrupar sem pesar. */
+  --kchat-steps-bg: color-mix(in oklab, var(--foreground) 4%, var(--canvas));
+  --kchat-text-font: var(--app-font-family);
+  background: var(--canvas);
+  font-size: 14px;
+}
+.dark .kchat {
+  --kchat-steps-bg: color-mix(in oklab, var(--foreground) 5%, var(--canvas));
+  --kchat-faint: #6f747e;
+  --kchat-bubble: color-mix(in oklab, var(--foreground) 8%, var(--canvas));
+  --kchat-bubble-border: #ffffff0f;
+  --kchat-rail: #ffffff14;
+  --kchat-pre: #191a1e;
+  --kchat-menu-shadow: 0 10px 32px #00000066, 0 1px 3px #00000040;
+}
+.kchat button:disabled { cursor: default; }
+
+/* Botão do outro modo, flutuando no canto como o "Texto" por cima do terminal: não ocupa uma linha. A coluna da
+   conversa é centralizada e mais estreita, então ele fica na margem. */
+.kchat-mode { position: absolute; top: 8px; right: 18px; z-index: 6; }
+.kchat-mode .kchat-other { background: var(--card); box-shadow: 0 2px 10px #0000001f; }
+.kchat-other { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; color: var(--muted-foreground); background: var(--secondary); border: 1px solid var(--border); }
+.kchat-other:not(:disabled):hover { color: var(--foreground); border-color: #d98e3a66; }
+.kchat-other:disabled { opacity: .45; }
+.kchat-other svg { width: 13px; height: 13px; }
+.kchat-suspended { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); font-size: 12.5px; color: var(--muted-foreground); }
+.kchat-suspended > svg { width: 14px; height: 14px; flex-shrink: 0; }
+.kchat-suspended span { flex: 1; }
+.kchat-suspended b { color: var(--foreground); font-weight: 600; }
+.kchat-seg { display: flex; padding: 2px; border-radius: 9px; background: var(--secondary); border: 1px solid var(--border); }
+.kchat-seg button { padding: 3px 10px; border-radius: 7px; font-size: 12px; display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.kchat-seg button svg { width: 13px; height: 13px; }
+.kchat-seg button:not(:disabled):hover { color: var(--foreground); }
+.kchat-seg button:disabled { opacity: .45; }
+.kchat-seg .on { background: var(--canvas); color: var(--foreground); box-shadow: 0 1px 2px #0000001a; }
+
+/* botão por cima do terminal para passar ao texto */
+.kchat-totext { position: absolute; top: 8px; right: 22px; z-index: 5; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; color: var(--muted-foreground); background: var(--secondary); border: 1px solid var(--border); }
+.kchat-totext:hover { color: var(--foreground); border-color: #d98e3a66; }
+.kchat-totext svg { width: 13px; height: 13px; }
+
+/* conversa */
+.kchat-list { flex: 1; min-height: 0; overflow-y: auto; user-select: text; }
+.kchat-col { max-width: 908px; margin: 0 auto; padding: 0 40px; }
+.kchat-list > .kchat-col { padding-top: 12px; padding-bottom: 14px; }
+.kchat-edge { text-align: center; font-size: 11.5px; color: var(--kchat-faint); margin: 4px 0 20px; }
+.kchat-older { display: block; margin: 0 auto 20px; font-size: 11.5px; color: var(--muted-foreground); padding: 4px 10px; border-radius: 6px; }
+.kchat-older:hover { background: var(--secondary); }
+
+.kchat-user { display: flex; flex-direction: column; align-items: flex-end; margin: 32px 0 14px; }
+.kchat-user:first-child, .kchat-edge + .kchat-user, .kchat-older + .kchat-user { margin-top: 8px; }
+.kchat-user.sending { opacity: .55; }
+.kchat-bubble { max-width: 72%; background: var(--kchat-bubble); border: 1px solid var(--kchat-bubble-border); border-radius: 18px 18px 6px 18px; padding: 10px 16px; font-family: var(--kchat-text-font); font-size: var(--kchat-size, 14.5px); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kchat-attach { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 11.5px; color: var(--muted-foreground); }
+.kchat-attach svg { width: 13px; height: 13px; }
+
+.kchat-ai { margin: 0 0 14px; }
+.kchat-md { font-family: var(--kchat-text-font); font-size: var(--kchat-size, 14.5px); line-height: 1.6; }
+.kchat-md p { margin: 0 0 .75em; }
+.kchat-md li { margin: 0; }
+.kchat-md > :first-child { margin-top: 0; }
+.kchat-md > :last-child { margin-bottom: 0; }
+.kchat-md pre { position: relative; background: var(--kchat-pre); border-color: var(--border); border-radius: 10px; }
+.kchat-md .code-copy { position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); background: var(--secondary); opacity: 0; transition: opacity .12s; }
+.kchat-md pre:hover .code-copy { opacity: 1; }
+.kchat-md table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.kchat-md th, .kchat-md td { border: 0; border-bottom: 1px solid var(--border); padding: 7px 12px; }
+.kchat-md tr:last-child td { border-bottom: 0; }
+.kchat-md th { background: var(--secondary); font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.kchat-md code { word-break: normal; overflow-wrap: anywhere; font-size: .88em; font-weight: 400; padding: 1px 5px; background: var(--secondary); }
+.kchat-md pre code { background: none; padding: 0; font-size: 12.5px; }
+.kchat-md .path-link { text-decoration: underline dotted var(--brand-amber); text-decoration-thickness: 1.5px; text-underline-offset: 3px; cursor: pointer; }
+.kchat-caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px; border-radius: 1px; background: var(--brand-amber); animation: kchat-pulse 1s ease-in-out infinite; }
+.kchat-cut { font-size: 12px; color: var(--muted-foreground); margin: 6px 0 0; }
+
+/* Passos numa linha (fechada por padrão): seta, símbolo do Kora (gira enquanto há passo rodando), o resumo e a
+   contagem. Aberta, uma régua à esquerda e cada ferramenta numa caixinha com o caminho e o tempo. */
+.kchat-work { margin: 0 0 14px; }
+.kchat-wrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kchat-wrow .kchat-turn-action { flex-shrink: 0; }
+.kchat-whead { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; height: 25px; padding: 4px 10px 4px 4px; border-radius: 8px; font-size: 12.5px; color: var(--muted-foreground); text-align: left; transition: background .12s, color .12s; }
+.kchat-whead:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); color: var(--foreground); }
+.kchat-wmark { width: 12px; height: 17px; flex-shrink: 0; }
+.kchat-wlabel { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kchat-wcount, .kchat-wbad { flex-shrink: 0; font-size: 11px; white-space: nowrap; }
+.kchat-wcount { opacity: .75; }
+.kchat-wcount::before, .kchat-wbad::before { content: "·"; margin-right: 6px; }
+.kchat-wbad { color: var(--destructive); }
+.kchat-wbody { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0 11px; padding-left: 12px; border-left: 2px solid var(--kchat-rail); }
+.kchat-step { border-radius: 8px; background: var(--kchat-steps-bg); }
+.kchat-row { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 31px; padding: 7px 12px; border-radius: 8px; font-size: 13px; color: var(--muted-foreground); text-align: left; }
+.kchat-row:hover { color: var(--foreground); }
+.kchat-verb { color: var(--muted-foreground); font-weight: 500; flex-shrink: 0; }
+.kchat-row:hover .kchat-verb { color: var(--foreground); }
+.kchat-arg { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kchat-arg.code { font-family: var(--terminal-font-family); font-size: 12px; }
+.kchat-meta { font-size: 11px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.kchat-meta.bad { color: var(--destructive); }
+.kchat-meta.pending { color: var(--brand-amber); }
+.kchat-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--brand-amber); animation: kchat-pulse 1.8s ease-in-out infinite; }
+@keyframes kchat-pulse { 50% { opacity: .3; } }
+.kchat-chev { opacity: .55; transition: opacity .12s, transform .15s; display: grid; place-items: center; flex-shrink: 0; }
+.kchat-chev svg { width: 10px; height: 10px; }
+.kchat-row:hover .kchat-chev, .kchat-whead:hover .kchat-chev, .kchat-step.open > .kchat-row .kchat-chev, .kchat-work.open > .kchat-whead .kchat-chev { opacity: .9; }
+.kchat-step.open > .kchat-row .kchat-chev, .kchat-work.open > .kchat-whead .kchat-chev, .kchat-chev.open { transform: rotate(90deg); }
+.kchat-detail { margin: 0 12px 10px; }
+.kchat-detail pre { margin: 0; max-height: 320px; overflow: auto; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--kchat-pre); font: 11.5px/1.6 var(--terminal-font-family); white-space: pre-wrap; overflow-wrap: anywhere; }
+.kchat-detail pre.bad { color: var(--destructive); }
+
+.kchat-turn { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font-size: 12px; color: var(--muted-foreground); }
+.kchat-turn::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.kchat-note { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 12.5px; color: var(--muted-foreground); }
+.kchat-note svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+.kchat-unseen { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 99px; font-size: 12px; background: var(--card); border: 1px solid var(--input); box-shadow: var(--kchat-menu-shadow); z-index: 2; }
+.kchat-unseen svg { width: 13px; height: 13px; }
+.kchat-foot > .kchat-col { position: relative; }
+.kchat-jump { position: absolute; left: 50%; margin-left: -17px; bottom: calc(100% + 10px); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--border); color: var(--foreground); box-shadow: 0 4px 14px #0000002e; z-index: 3; animation: kchat-fade .15s ease-out; }
+.kchat-jump:hover { background: var(--secondary); }
+.kchat-jump svg { width: 15px; height: 15px; }
+
+/* rodapé */
+.kchat-foot { flex-shrink: 0; padding: 4px 0 16px; position: relative; }
+.kchat-foot::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 20px; background: linear-gradient(to bottom, transparent, var(--canvas)); pointer-events: none; }
+.kchat-error { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 7px 8px 7px 10px; border-radius: 10px; background: color-mix(in oklab, var(--destructive) 12%, transparent); color: var(--destructive); font-size: 12px; }
+.kchat-error > svg { width: 14px; height: 14px; }
+.kchat-error span { flex: 1; overflow-wrap: anywhere; }
+.kchat-error button svg { width: 12px; height: 12px; }
+.kchat-error-action { padding: 2px 8px; border-radius: 6px; border: 1px solid currentColor; font-size: 11.5px; }
+
+@keyframes kchat-fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.kchat-sym { width: 11px; height: 15px; }
+
+/* campo de mensagem */
+.kchat-composer-wrap { position: relative; }
+.kchat-composer { --kchat-composer-pad: 18px; border-radius: 22px; background: color-mix(in oklab, var(--foreground) 5%, var(--canvas)); padding: 12px 12px 8px var(--kchat-composer-pad); transition: box-shadow .15s; box-shadow: 0 2px 14px #00000026; }
+.kchat-composer.drop { box-shadow: 0 0 0 2px var(--brand-amber), 0 0 0 5px color-mix(in oklab, var(--brand-amber) 22%, transparent); }
+.kchat-composer.recording { box-shadow: 0 0 0 1px color-mix(in oklab, var(--brand-amber) 45%, transparent), 0 2px 14px #00000026; }
+.kchat-input-row { display: flex; align-items: flex-end; gap: 8px; }
+.kchat-input-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; height: 48px; }
+/* Anexar, à esquerda do texto, na altura da primeira linha como o microfone e o enviar à direita. */
+.kchat-input-lead { display: flex; align-items: center; flex-shrink: 0; height: 48px; margin-left: -8px; }
+.kchat-attach-btn { color: var(--muted-foreground); }
+.kchat-attach-btn:hover { background: var(--secondary); color: var(--foreground); }
+.kchat-attach-btn svg { width: 16px; height: 16px; }
+.kchat-composer.recording .kchat-input-lead { display: none; }
+.kchat-composer textarea { display: block; flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--foreground); font: var(--kchat-size, 14.5px)/1.5 var(--kchat-text-font); min-height: 48px; padding: 12px 0; caret-color: var(--brand-amber); user-select: text; }
+.kchat-composer textarea::placeholder { color: var(--muted-foreground); }
+.kchat-composer textarea { position: relative; z-index: 1; }
+.kchat-composer textarea.with-tokens { color: transparent; }
+.kchat-token-mirror { position: absolute; z-index: 0; margin: 0; border: 0 solid transparent; color: var(--foreground); white-space: pre-wrap; overflow-wrap: break-word; overflow: hidden; pointer-events: none; }
+.kchat-token-mirror mark, .kchat-img-chip { color: var(--brand-amber); background: color-mix(in oklab, var(--brand-amber) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand-amber) 45%, transparent); border-radius: 6px; }
+/* A caixa do campo tem a largura do texto [Imagem N]: os colchetes invisíveis são a margem dela. Ela cresce 2 px para os
+   lados por cima dos espaços vizinhos (sem mudar a largura do texto, que precisa casar com o cursor do campo), senão o
+   vão entre a caixa e a palavra parece maior que um espaço. */
+.kchat-token-mirror mark { position: relative; margin: 0 -2px; padding: 1px 2px; }
+.kchat-token-mirror mark i { font-style: normal; color: transparent; }
+.kchat-token-mirror mark b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: inherit; }
+.kchat-img-chip { display: inline-block; padding: 0 7px; margin: 0 1px; line-height: 1.55; font-size: .92em; white-space: nowrap; }
+.kchat-composer textarea:disabled { opacity: .6; }
+/* Linha fina entre a mensagem e as configurações, de borda a borda da caixa. */
+
+.kchat-icon-btn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--muted-foreground); }
+.kchat-input-btns > .kchat-icon-btn:not(.mic-on) { background: color-mix(in oklab, var(--foreground) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent); color: var(--foreground); }
+.kchat-icon-btn:hover { background: var(--secondary); color: var(--foreground); }
+.kchat-icon-btn svg { width: 15px; height: 15px; }
+.kchat-spinner { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--secondary); border-top-color: var(--brand-amber); animation: kchat-spin .8s linear infinite; }
+@keyframes kchat-spin { to { transform: rotate(360deg); } }
+.kchat-send { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-amber); color: var(--brand-ink); transition: background .15s, transform .1s; }
+.kchat-send:not(:disabled):active { transform: scale(.94); }
+.kchat-send svg { width: 15px; height: 15px; }
+.kchat-send:disabled { background: color-mix(in oklab, var(--foreground) 7%, transparent); color: var(--muted-foreground); }
+.kchat-send.stop { background: var(--brand-amber); color: var(--brand-ink); }
+.kchat-turn-action { margin-left: 6px; height: 22px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border); font-size: 11.5px; color: var(--muted-foreground); }
+.kchat-turn-action:hover { color: var(--foreground); background: var(--secondary); }
+/* Microfone gravando: o ícone preenchido, como os outros estados ativos. */
+.kchat-icon-btn.mic-on svg rect { fill: currentColor; fill-opacity: 1; }
+.kchat-send.stop svg * { fill: currentColor; stroke: currentColor; }
+.kchat-turn.live { display: flex; align-items: center; gap: 8px; margin-bottom: 0; }
+.kchat-turn.live::after { display: none; }
+.kchat-turn.live > svg:not(.kchat-sym) { width: 13px; height: 13px; }
+.kchat-turn.live > svg { flex-shrink: 0; }
+
+.kchat-slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 20; padding: 6px; border-radius: 12px; border: 1px solid var(--input); background: var(--card); box-shadow: var(--kchat-menu-shadow); max-height: min(46vh, 380px); overflow-y: auto; }
+.kchat-slash-group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted-foreground); }
+.kchat-slash-group:first-child { padding-top: 2px; }
+.kchat-slash-item { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 8px; text-align: left; font-size: 12.5px; }
+.kchat-slash-item.active { background: color-mix(in oklab, var(--brand-amber) 14%, var(--secondary)); box-shadow: inset 2px 0 0 var(--brand-amber); }
+.kchat-slash-item.terminal-only strong { color: var(--muted-foreground); }
+.kchat-slash-tag { margin-left: auto; flex-shrink: 0; font-size: 10.5px; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.kchat-slash-item strong { font-family: var(--terminal-font-family); font-weight: 500; font-size: 12px; flex-shrink: 0; }
+.kchat-slash-item small { font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.kchat-attach { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--secondary); font-size: 12px; color: var(--foreground); }
+.kchat-attach > svg { width: 13px; height: 13px; color: var(--muted-foreground); }
+
+/* Gravando: o texto escrito fica no campo; na barra entram o X de descartar, a onda e o tempo, e o próprio botão do
+   microfone, âmbar, para e transcreve. */
+.kchat-rec { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; animation: kchat-fade .18s ease-out; }
+.kchat-icon-btn.mic-on { background: var(--brand-amber); color: var(--brand-ink); }
+.kchat-icon-btn.rec-cancel { background: var(--secondary); color: var(--foreground); }
+.kchat-icon-btn.rec-cancel:hover { background: color-mix(in oklab, var(--destructive) 22%, var(--secondary)); color: var(--foreground); }
+.kchat-icon-btn.mic-on:hover { background: var(--brand-amber); color: var(--brand-ink); filter: brightness(1.06); }
+.kchat-icon-btn.mic-on .mic-done, .kchat-icon-btn.mic-on:hover .mic-idle { display: none; }
+.kchat-icon-btn.mic-on:hover .mic-done { display: block; }
+.kchat-icon-btn[aria-label="Ditar"]:hover { background: color-mix(in oklab, var(--brand-amber) 14%, transparent); color: var(--brand-amber); }
+.kchat-rec-time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted-foreground); min-width: 32px; }
+.kchat-wave { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 18px; min-width: 0; overflow: hidden; }
+.kchat-wave i { flex: 0 0 2px; border-radius: 1px; background: color-mix(in oklab, var(--brand-amber) 85%, transparent); transition: height 70ms linear; }
+
+/* esqueletos enquanto a conversa e a sessão abrem */
+.kchat-skeleton { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.kchat-skeleton i { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--secondary) 0%, color-mix(in oklab, var(--secondary) 55%, var(--canvas)) 50%, var(--secondary) 100%); background-size: 200% 100%; animation: kchat-shimmer 1.4s ease-in-out infinite; }
+.kchat-skeleton .u { align-self: flex-end; width: 38%; height: 40px; border-radius: 16px; margin: 18px 0 6px; }
+.kchat-skeleton .u.short { width: 22%; }
+.kchat-skeleton .a1 { width: 86%; height: 14px; }
+.kchat-skeleton .a2 { width: 72%; height: 14px; }
+.kchat-skeleton .a3 { width: 54%; height: 14px; }
+@keyframes kchat-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .kchat-skeleton i { animation: none; } }
+
+/* Cores do código (classHighlighter do Lezer), as mesmas do celular. */
+.kchat-md .tok-keyword, .kchat-md .tok-operatorKeyword { color: #a626a4; }
+.kchat-md .tok-string, .kchat-md .tok-string2, .kchat-md .tok-inserted { color: #50a14f; }
+.kchat-md .tok-number, .kchat-md .tok-bool, .kchat-md .tok-atom { color: #986801; }
+.kchat-md .tok-comment, .kchat-md .tok-meta { color: #a0a1a7; font-style: italic; }
+.kchat-md .tok-typeName, .kchat-md .tok-className, .kchat-md .tok-namespace { color: #c18401; }
+.kchat-md .tok-propertyName, .kchat-md .tok-function { color: #4078f2; }
+.kchat-md .tok-deleted, .kchat-md .tok-invalid { color: #e45649; }
+.dark .kchat-md .tok-keyword, .dark .kchat-md .tok-operatorKeyword { color: #c678dd; }
+.dark .kchat-md .tok-string, .dark .kchat-md .tok-string2, .dark .kchat-md .tok-inserted { color: #98c379; }
+.dark .kchat-md .tok-number, .dark .kchat-md .tok-bool, .dark .kchat-md .tok-atom { color: #d19a66; }
+.dark .kchat-md .tok-comment, .dark .kchat-md .tok-meta { color: #7f848e; }
+.dark .kchat-md .tok-typeName, .dark .kchat-md .tok-className, .dark .kchat-md .tok-namespace { color: #e5c07b; }
+.dark .kchat-md .tok-propertyName, .dark .kchat-md .tok-function { color: #61afef; }
+.dark .kchat-md .tok-deleted, .dark .kchat-md .tok-invalid { color: #e06c75; }
+
+@media (max-width: 900px) { .kchat-col { padding: 0 16px; } .kchat-bubble { max-width: 88%; } }
+
+/* Celular: o chat ocupa a área da conversa abaixo da faixa da sessão. */
+.kchat.no-mode .kchat-list > .kchat-col { padding-top: 12px; }
+/* Celular: o fim da conversa encosta no campo; o respiro do PC sobrava como faixa vazia embaixo do "Trabalhando". */
+.kchat.compact .kchat-list > .kchat-col { padding-bottom: 10px; }
+.kchat.compact .kchat-composer { --kchat-composer-pad: 12px; padding: 4px 8px 4px 12px; }
+.kchat.compact .kchat-composer textarea { min-height: 44px; padding: 11px 0; }
+.kchat.compact .kchat-input-btns, .kchat.compact .kchat-input-lead { height: 44px; }
+.kchat.compact .kchat-input-lead { margin-left: -6px; }
+/* Gravando no celular: o X, a onda e o ✓ ocupam a linha do texto. */
+.kchat.compact .kchat-composer.recording textarea { display: none; }
+.kchat.compact .kchat-composer.recording .kchat-input-btns { flex: 1; justify-content: flex-end; }
+.kchat-input-btns > .kchat-icon-btn, .kchat-input-btns > .kchat-send, .kchat-rec > .kchat-icon-btn { flex-shrink: 0; }
+/* Celular deitado: pouca altura. O campo vira uma linha só, com o texto e os ícones lado a lado. A largura mínima
+   separa o celular deitado do celular em pé com o teclado aberto, que também deixa pouca altura. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .kchat.compact .kchat-composer { display: flex; align-items: flex-end; gap: 6px; padding: 4px 6px 4px 12px; }
+  .kchat.compact .kchat-input-row { flex: 1; min-width: 0; }
+  .kchat.compact .kchat-composer textarea { min-height: 36px; padding: 7px 0; }
+  .kchat.compact .kchat-input-btns { height: 36px; order: 2; }
+  .kchat.compact .kchat-input-lead { height: 36px; }
+  .kchat.compact .kchat-foot { padding-bottom: 6px; }
+  .kchat.compact .kchat-list > .kchat-col { padding-top: 6px; padding-bottom: 12px; }
+}
+.mobile-chat { position: relative; flex: 1; min-height: 0; }
+@media (max-width: 600px) {
+  .kchat-col { padding: 0 12px; }
+  .kchat-list > .kchat-col { padding-top: 44px; }
+  .kchat-bubble { max-width: 86%; }
+  .kchat-mode { top: 6px; right: 10px; }
+  .kchat-other { height: 28px; padding: 0 9px; }
+  .kchat-foot { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .kchat-composer { --kchat-composer-pad: 12px; padding: 4px 8px 6px 12px; }
+  .kchat-composer textarea { font-size: 16px; }
+  .kchat-slash { max-height: 40vh; }
+}
+
+/* A barra de rolagem do campo aparecia como um traço cinza ao lado do texto; rolar pelo toque ou pela roda continua. */
+.kchat-composer textarea { scrollbar-width: none; }
+.kchat-composer textarea::-webkit-scrollbar { display: none; }
+
+/* Fila: mensagens mandadas com o agente trabalhando, acima do campo, até o turno acabar. */
+.kchat-queue { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); animation: kchat-fade .15s ease-out; }
+.kchat-queue-label { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted-foreground); }
+.kchat-queue-item { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.kchat-queue-text { flex: 1; min-width: 0; text-align: left; font-size: 13px; color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 6px; padding: 2px 4px; }
+.kchat-queue-text:hover { background: var(--secondary); }
+.kchat-queue-extra { color: var(--muted-foreground); }
+.kchat-queue-now { flex-shrink: 0; height: 28px; padding: 0 11px; border-radius: 8px; background: color-mix(in oklab, var(--brand-amber) 16%, transparent); color: var(--brand-amber); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.kchat-queue-now:hover { background: color-mix(in oklab, var(--brand-amber) 26%, transparent); }
+.kchat-queue-remove { flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--muted-foreground); }
+.kchat-queue-remove:hover { background: var(--secondary); color: var(--foreground); }
+.kchat-queue-remove svg { width: 12px; height: 12px; }
+
+/* Linha "Trabalhando": o que o agente faz agora, cortado com reticências se for longo. */
+.kchat-doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kchat-doing-what { color: var(--foreground); opacity: .8; }
+.kchat-doing-time { flex-shrink: 0; white-space: nowrap; }
+
+/* Respostas da pessoa a uma pergunta do agente, no lugar do texto técnico. */
+.kchat-answers { margin: 0; padding: 8px 12px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--kchat-pre); display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.kchat-answers li { display: flex; gap: 8px; flex-wrap: wrap; }
+.kchat-answers span { color: var(--muted-foreground); }
+
+/* Rodapé do menu "/" com as teclas. */
+/* Copiar a resposta inteira: aparece ao passar o mouse sobre ela. */
+.kchat-ai { position: relative; }
+.kchat-copy-msg { position: absolute; right: -34px; top: 0; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--muted-foreground); opacity: 0; transition: opacity .12s; }
+.kchat-ai:hover .kchat-copy-msg, .kchat-copy-msg:focus-visible { opacity: 1; }
+.kchat-copy-msg:hover { background: var(--secondary); color: var(--foreground); }
+.kchat-copy-msg.done { color: var(--brand-amber); opacity: 1; }
+.kchat-copy-msg svg { width: 13px; height: 13px; }
+.kchat.compact .kchat-copy-msg { display: none; }
+
+/* PC: a caixa é só o texto, o microfone e o enviar, sem moldura no composer em volta. */
+.kchat:not(.compact) .kchat-composer { display: flex; flex-direction: column; background: transparent; box-shadow: none; padding: 0; border-radius: 0; }
+.kchat:not(.compact) .kchat-composer.recording, .kchat:not(.compact) .kchat-composer.drop { box-shadow: none; }
+.kchat:not(.compact) .kchat-input-row { align-items: flex-end; background: color-mix(in oklab, var(--foreground) 5%, var(--canvas)); border-radius: 18px; padding: 10px 10px 10px 18px; box-shadow: 0 2px 14px #00000026; transition: box-shadow .15s; }
+.kchat:not(.compact) .kchat-composer.drop .kchat-input-row { box-shadow: 0 0 0 2px var(--brand-amber), 0 0 0 5px color-mix(in oklab, var(--brand-amber) 22%, transparent); }
+.kchat:not(.compact) .kchat-composer textarea { min-height: 32px; padding: 4px 0; }
+.kchat:not(.compact) .kchat-input-btns, .kchat:not(.compact) .kchat-input-lead { height: 32px; }
+.kchat:not(.compact) .kchat-composer.recording textarea { display: none; }
+.kchat:not(.compact) .kchat-composer.recording .kchat-input-btns { flex: 1; min-width: 0; }
+.kchat:not(.compact) .kchat-rec { flex: 1; gap: 12px; margin-left: -8px; margin-right: 6px; }
+.kchat:not(.compact) .kchat-rec .kchat-wave { flex: 1; justify-content: space-between; gap: 0; height: 20px; }
+.kchat:not(.compact) .kchat-rec .kchat-wave i { flex: 0 0 2.5px; }
+.kchat:not(.compact) .kchat-list > .kchat-col { padding-bottom: 26px; }
+/* Áudio guardado (gravação interrompida ao sair): fica ao lado do enviar até transcrever ou descartar. */
+.kchat-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--brand-amber); white-space: nowrap; }
+.kchat-saved .mic-on svg { width: 14px; height: 14px; }
+/* Fila com mais de uma mensagem: manda todas juntas. */
+.kchat-queue-all { margin-left: 8px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--brand-amber); background: color-mix(in oklab, var(--brand-amber) 12%, transparent); transition: background .12s; }
+.kchat-queue-all:hover { background: color-mix(in oklab, var(--brand-amber) 22%, transparent); }
+/* Gravando no celular: o X fica na ponta esquerda, a onda ocupa o meio e o ✓ é grande o bastante para o dedo. */
+.kchat.compact .kchat-composer.recording .kchat-input-btns { justify-content: flex-start; }
+.kchat.compact .kchat-composer.recording .kchat-rec { flex: 1; min-width: 0; }
+.kchat.compact .kchat-composer.recording .kchat-rec .kchat-wave { flex: 1; justify-content: space-between; }
+.kchat.compact .kchat-icon-btn.mic-on, .kchat.compact .kchat-rec .rec-cancel { width: 44px; height: 44px; }
+.kchat.compact .kchat-icon-btn.mic-on svg { width: 18px; height: 18px; }
+/* Celular em pé: o campo em duas faixas, como o do terminal do celular. Texto em cima na largura toda; embaixo, o + no
+   canto esquerdo e o microfone e o enviar no direito. Deitado continua numa linha só (regra do celular deitado), para
+   sobrar altura. */
+@media not all and (max-height: 500px) and (min-width: 560px) {
+  .kchat.compact .kchat-composer { display: flex; flex-wrap: wrap; align-items: center; padding: 6px 8px 6px 12px; }
+  .kchat.compact .kchat-input-row { display: contents; }
+  .kchat.compact .kchat-composer textarea { order: 1; flex: 1 0 100%; min-height: 40px; padding: 6px 0; }
+  .kchat.compact .kchat-input-lead { order: 2; height: 40px; margin-left: -6px; }
+  .kchat.compact .kchat-input-btns { order: 5; height: 40px; margin-left: auto; }
+  .kchat.compact .kchat-composer.recording .kchat-input-lead { display: none; }
+  .kchat.compact .kchat-composer.recording .kchat-input-btns { flex: 1; margin-left: 0; }
+}

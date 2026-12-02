@@ -4,6 +4,7 @@ import type { AgentActivity, AgentSession } from '../shared/agent'
 import type { UpdateStatus } from '../shared/update'
 import type { MemoryPressure } from '../shared/open-limits'
 import type { DesktopSessionState, MobileStatus, TerminalSizeEvent } from '../shared/mobile'
+import type { SessionEvent } from '../shared/agent-session'
 
 function subscribe<A extends unknown[]>(channel: string, listener: (...args: A) => void): () => void {
   const handler = (_e: IpcRendererEvent, ...args: unknown[]): void => listener(...(args as A))
@@ -77,6 +78,16 @@ const api: KoraApi = {
   deleteSession: (projectId, session) => ipcRenderer.invoke('sessions:delete', projectId, { kind: session.kind, sessionId: session.sessionId }),
   readUsage: () => ipcRenderer.invoke('usage:read'),
   sessionMetrics: (projectId, agent) => ipcRenderer.invoke('metrics:session', projectId, { kind: agent.kind, sessionId: agent.sessionId }),
+  tabTranscript: (tabId, cursor) => ipcRenderer.invoke('transcript:page', tabId, cursor),
+  sessionOpen: (tabId) => ipcRenderer.invoke('session:open', tabId),
+  sessionClose: (tabId) => ipcRenderer.invoke('session:close', tabId),
+  sessionSnapshot: (tabId) => ipcRenderer.invoke('session:snapshot', tabId),
+  sessionCommand: (tabId, command) => ipcRenderer.invoke('session:command', tabId, command),
+  onSessionEvent: (listener) => subscribe<[string, SessionEvent]>('session:event', listener),
+  onTranscriptChanged: (listener) => subscribe<[string]>('transcript:changed', listener),
+  dictationAvailable: () => ipcRenderer.invoke('dictation:available'),
+  transcribeDictation: (id, audio) => ipcRenderer.invoke('dictation:transcribe', id, audio),
+  cancelDictation: (id) => ipcRenderer.send('dictation:cancel', id),
   dayMetrics: (since) => ipcRenderer.invoke('metrics:day', since),
   claudeAccounts: () => ipcRenderer.invoke('claude-accounts:list'),
   switchClaudeAccount: (id) => ipcRenderer.invoke('claude-accounts:switch', id),

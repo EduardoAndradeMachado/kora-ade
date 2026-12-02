@@ -1,3 +1,4 @@
+import type { SessionEvent } from '../shared/agent-session'
 import { createServer, type Server, type ServerResponse, type IncomingMessage } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
@@ -9,7 +10,7 @@ import { promisify } from 'node:util'
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib'
 import QRCode from 'qrcode'
 import { z } from 'zod'
-import { DeviceNameSchema, EntryActionSchema, FileSaveSchema, FolderCreateSchema, MobileCommandSchema, type MobileFilesEvent, type MobilePairing, type MobileStatus, type TerminalSizeEvent } from '../shared/mobile'
+import { ChatCommandSchema, ChatTabSchema, DeviceNameSchema, EntryActionSchema, FileSaveSchema, FolderCreateSchema, MobileCommandSchema, type MobileFilesEvent, type MobilePairing, type MobileStatus, type TerminalSizeEvent } from '../shared/mobile'
 import { MobilePairingStore } from './mobile-pairing'
 import { MAX_PASTED_IMAGE_BYTES, savePastedImage } from './pasted-image'
 import { MAX_PASTED_FILE_BYTES, savePastedFile } from './pasted-file'
@@ -412,6 +413,10 @@ export class MobileServer {
     for (const client of this.clients) sendEvent(client.response, 'files', event)
   }
 
+  publishSession(tabId: string, event: SessionEvent): void {
+    for (const client of this.clients) sendEvent(client.response, 'session', { tabId, event })
+  }
+
   publishTranscript(event: TranscriptEvent): void {
     for (const client of this.clients) sendEvent(client.response, 'transcript', event)
   }
@@ -729,7 +734,21 @@ export class MobileServer {
         if (url.pathname === '/api/transcript' && request.method === 'GET') {
           const query = (name: string): string | undefined => url.searchParams.get(name) ?? undefined
           const { tab, ...cursor } = TranscriptQuerySchema.parse({ tab: query('tab'), before: query('before'), after: query('after'), limit: query('limit') })
-          return json(response, 200, await this.options.runtime.tabTranscript(tab, cursor))
+          return json(response, 200, await this.options.runtime.tabTranscript(tab, cursor, query('present') === '1'))
+        }
+        if (url.pathname === '/api/chat' && request.method === 'GET') return json(response, 200, this.options.runtime.chat.snapshot(url.searchParams.get('tab') ?? ''))
+        if (url.pathname === '/api/chat/open' && request.method === 'POST') {
+          const { tab } = ChatTabSchema.parse(await this.body(request))
+          return json(response, 200, await this.options.runtime.chat.open(tab))
+        }
+        if (url.pathname === '/api/chat/close' && request.method === 'POST') {
+          await this.options.runtime.chat.close(ChatTabSchema.parse(await this.body(request)).tab)
+          return json(response, 200, {})
+        }
+        if (url.pathname === '/api/chat/command' && request.method === 'POST') {
+          const { tab, command } = ChatCommandSchema.parse(await this.body(request))
+          await this.options.runtime.chat.command(tab, command)
+          return json(response, 200, {})
         }
         if (url.pathname === '/api/skills' && request.method === 'GET') return json(response, 200, await this.options.runtime.tabSkills(url.searchParams.get('tab') ?? ''))
         if (url.pathname === '/api/snapshot' && request.method === 'GET') {

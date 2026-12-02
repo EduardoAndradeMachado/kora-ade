@@ -1,5 +1,5 @@
 import type { Alerts, KoraState, ProjectGroup, ThemePreference } from './state'
-import type { AgentActivity, AgentSession } from './agent'
+import type { AgentActivity, AgentSession, HandoffFlags } from './agent'
 import type { MemoryPressure, MemoryUsage } from './open-limits'
 import type { GitBranch, GitCommitResult, GitDiff, GitStatus, GitWorktree } from './git-types'
 import type { GitBranchDeleteResult, GitCommitFile, GitHeadCommit, GitHunk, GitHunkAction, GitLogPage } from './git-types'
@@ -21,6 +21,8 @@ import type { AgentUsage } from './usage-types'
 import type { ClaudeAccountsView } from './claude-accounts'
 import type { AntigravityAccountsView } from './antigravity-accounts'
 import type { DayPoint, SessionMetrics } from './metrics'
+import type { TranscriptPage } from './transcript'
+import type { SessionCommand, SessionEvent, SessionSnapshot } from './agent-session'
 import type { UpdateStatus } from './update'
 import type { AccountAction, AdminRequest, DesktopSessionState, MobilePairing, MobileStatus, TerminalSizeEvent, TerminalSnapshot } from './mobile'
 
@@ -118,7 +120,7 @@ export type Launch =
   | { type: 'codex' }
   | { type: 'opencode' }
   | { type: 'antigravity' }
-  | { type: 'resume'; agent: AgentSession }
+  | { type: 'resume'; agent: AgentSession; flags?: HandoffFlags }
 
 export interface SessionSummary {
   kind: AgentSession['kind']
@@ -257,6 +259,19 @@ export interface KoraApi {
   deleteSession(projectId: string, session: Pick<SessionSummary, 'kind' | 'sessionId'>): Promise<void>
   readUsage(): Promise<AgentUsage[]>
   sessionMetrics(projectId: string, agent: Pick<AgentSession, 'kind' | 'sessionId'>): Promise<SessionMetrics>
+  // Chat do PC: página da conversa do agente da aba (mesmos cursores do modo texto do celular).
+  tabTranscript(tabId: string, cursor: { before?: number; after?: number; limit?: number }): Promise<TranscriptPage>
+  onTranscriptChanged(listener: (sessionId: string) => void): () => void
+  // Lente do chat sobre o terminal da aba (shared/agent-session): abrir e fechar não encerram o terminal.
+  sessionOpen(tabId: string): Promise<SessionSnapshot>
+  sessionClose(tabId: string): Promise<void>
+  sessionSnapshot(tabId: string): Promise<SessionSnapshot | null>
+  sessionCommand(tabId: string, command: SessionCommand): Promise<void>
+  onSessionEvent(listener: (tabId: string, event: SessionEvent) => void): () => void
+  // Ditado pelo Transcritor (só quando ele está instalado neste PC); id permite cancelar a transcrição em andamento.
+  dictationAvailable(): Promise<boolean>
+  transcribeDictation(id: number, audio: Uint8Array): Promise<string>
+  cancelDictation(id: number): void
   // Respostas de todos os agentes desde `since` (ms), para a linha de TPS do dia.
   dayMetrics(since: number): Promise<DayPoint[]>
   // Contas do Claude guardadas no Kora; trocar muda o login do Claude Code no computador todo.

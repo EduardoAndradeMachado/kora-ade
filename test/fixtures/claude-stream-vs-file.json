@@ -1,0 +1,859 @@
+{
+ "origem": "Claude Code 2.1.333, claude -p stream-json --replay-user-messages, 2026-12-01: pedido com duas leituras e uma mensagem comum absorvida no meio do turno",
+ "stream": [
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": "Leia o arquivo nota.txt com a ferramenta de leitura, depois leia de novo, e depois diga o conteudo dele."
+   },
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "parent_tool_use_id": null,
+   "uuid": "11111111-1111-4111-8111-111111111111",
+   "timestamp": "2026-12-01T19:02:33.780Z",
+   "isReplay": true
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMTtWuEuepHZw2PBu3",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "x"
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 19923,
+     "cache_read_input_tokens": 20255,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 19923
+     },
+     "output_tokens": 4,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "61beb8c8-5597-4e82-9a49-c6cd77133326",
+   "timestamp": "2026-12-01T19:02:36.052Z",
+   "request_id": "req_011ChbXMTnZ2pT7xWTeFc3b3",
+   "thinking_duration_ms": 1264,
+   "thinking_display": "updates",
+   "user_message_uuid": "11111111-1111-4111-8111-111111111111",
+   "user_message_uuids": [
+    "11111111-1111-4111-8111-111111111111"
+   ]
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMTtWuEuepHZw2PBu3",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Em5roQSgToQGy1FSNuimUi",
+      "name": "Read",
+      "input": {
+       "file_path": "C:\\projeto\\nota.txt"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 19923,
+     "cache_read_input_tokens": 20255,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 19923
+     },
+     "output_tokens": 4,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "ea15f754-b9ef-41e2-9dee-30b5096c5949",
+   "timestamp": "2026-12-01T19:02:36.523Z",
+   "request_id": "req_011ChbXMTnZ2pT7xWTeFc3b3",
+   "wire_tool_inputs": {
+    "toolu_01Em5roQSgToQGy1FSNuimUi": {
+     "file_path": "C:\\projeto\\nota.txt"
+    }
+   }
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Em5roQSgToQGy1FSNuimUi",
+      "type": "tool_result",
+      "content": "1\tconteudo de teste\n2\t"
+     }
+    ]
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "0895619a-3cd2-4d91-a28d-0dde72b6dc1f",
+   "timestamp": "2026-12-01T19:02:36.597Z",
+   "tool_use_result": {
+    "type": "text",
+    "file": {
+     "filePath": "C:\\projeto\\nota.txt",
+     "content": "conteudo de teste\n",
+     "numLines": 2,
+     "startLine": 1,
+     "totalLines": 2
+    }
+   },
+   "tool_result_meta": [
+    {
+     "id": "toolu_01Em5roQSgToQGy1FSNuimUi",
+     "permission_decision": {
+      "decision": "accept",
+      "source": "config",
+      "reason_type": "mode"
+     }
+    }
+   ]
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": "Escreva tambem a palavra KIWI."
+   },
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "parent_tool_use_id": null,
+   "uuid": "22222222-2222-4222-8222-222222222222",
+   "timestamp": "2026-12-01T19:02:36.578Z",
+   "isReplay": true
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMfzHMoGE2LbihQEpi",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "x"
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3114,
+     "cache_read_input_tokens": 40178,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 3114
+     },
+     "output_tokens": 4,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "36fd76ab-e977-42a4-b255-ac197517283b",
+   "timestamp": "2026-12-01T19:02:38.446Z",
+   "request_id": "req_011ChbXMftaeaUtZfbobYwCb",
+   "thinking_duration_ms": 946,
+   "thinking_display": "updates"
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMfzHMoGE2LbihQEpi",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01K2ZA87YMGmdrWoVE8pfaY1",
+      "name": "Read",
+      "input": {
+       "file_path": "C:\\projeto\\nota.txt"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3114,
+     "cache_read_input_tokens": 40178,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 3114
+     },
+     "output_tokens": 4,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "9b269ff6-acbc-4681-bd02-db3d474ed63d",
+   "timestamp": "2026-12-01T19:02:39.025Z",
+   "request_id": "req_011ChbXMftaeaUtZfbobYwCb",
+   "wire_tool_inputs": {
+    "toolu_01K2ZA87YMGmdrWoVE8pfaY1": {
+     "file_path": "C:\\projeto\\nota.txt"
+    }
+   }
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01K2ZA87YMGmdrWoVE8pfaY1",
+      "type": "tool_result",
+      "content": "1\tconteudo de teste\n2\t"
+     }
+    ]
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "183f2448-23e0-45d9-acd1-05a23d597771",
+   "timestamp": "2026-12-01T19:02:39.055Z",
+   "tool_use_result": {
+    "type": "text",
+    "file": {
+     "filePath": "C:\\projeto\\nota.txt",
+     "content": "conteudo de teste\n",
+     "numLines": 2,
+     "startLine": 1,
+     "totalLines": 2
+    }
+   },
+   "tool_result_meta": [
+    {
+     "id": "toolu_01K2ZA87YMGmdrWoVE8pfaY1",
+     "permission_decision": {
+      "decision": "accept",
+      "source": "config",
+      "reason_type": "mode"
+     }
+    }
+   ]
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMqznGkPiHQYz92X7g",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Li o `nota.txt` duas vezes e as duas leituras deram o mesmo resultado. O conteúdo é:\n\n```\nconteudo de teste\n```\n\nTambém escrevo a palavra pedida: **KIWI**"
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 378,
+     "cache_read_input_tokens": 43292,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 378
+     },
+     "output_tokens": 2,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "uuid": "b88b3b45-1bf8-4224-91df-446824faf9e1",
+   "timestamp": "2026-12-01T19:02:40.255Z",
+   "request_id": "req_011ChbXMqqriE2gJvcRJAdzg"
+  }
+ ],
+ "file": [
+  {
+   "parentUuid": null,
+   "isSidechain": false,
+   "promptId": "05b01524-7412-45c1-a97e-a08c8f322079",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": "Leia o arquivo nota.txt com a ferramenta de leitura, depois leia de novo, e depois diga o conteudo dele."
+   },
+   "uuid": "11111111-1111-4111-8111-111111111111",
+   "timestamp": "2026-12-01T19:02:33.780Z",
+   "permissionMode": "bypassPermissions",
+   "promptSource": "sdk",
+   "sentAtMs": 1796151753510,
+   "rowSource": "local",
+   "turnOrigin": "sdk",
+   "turnPromptId": "05b01524-7412-45c1-a97e-a08c8f322079",
+   "turnPosition": {
+    "promptIndex": 0,
+    "turnIndex": 1
+   },
+   "turnAttributionKey": "11111111-1111-4111-8111-111111111111",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "5c1e3bf2-fd01-4b66-ab5a-4d228e211ce3",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMTtWuEuepHZw2PBu3",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "x"
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 19923,
+     "cache_read_input_tokens": 20255,
+     "output_tokens": 404,
+     "output_tokens_details": {
+      "thinking_tokens": 274
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 19923,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 404,
+       "cache_read_input_tokens": 20255,
+       "cache_creation_input_tokens": 19923,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 19923
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "thinkingDurationMs": 1264,
+   "thinkingDisplay": "updates",
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChbXMTnZ2pT7xWTeFc3b3",
+   "requestRef": "90fd7f48-4483-4305-a927-2633a908bf54",
+   "requestedModel": "claude-haiku-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "61beb8c8-5597-4e82-9a49-c6cd77133326",
+   "timestamp": "2026-12-01T19:02:36.052Z",
+   "advisorModel": "claude-opus-5-5",
+   "effort": "xhigh",
+   "perTurnEffort": "xhigh",
+   "madeBy": "model",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "61beb8c8-5597-4e82-9a49-c6cd77133326",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMTtWuEuepHZw2PBu3",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01Em5roQSgToQGy1FSNuimUi",
+      "name": "Read",
+      "input": {
+       "file_path": "C:\\projeto\\nota.txt"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 19923,
+     "cache_read_input_tokens": 20255,
+     "output_tokens": 404,
+     "output_tokens_details": {
+      "thinking_tokens": 274
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 19923,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 404,
+       "cache_read_input_tokens": 20255,
+       "cache_creation_input_tokens": 19923,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 19923
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 464,
+   "wireToolInputs": {
+    "toolu_01Em5roQSgToQGy1FSNuimUi": {
+     "file_path": "C:\\projeto\\nota.txt"
+    }
+   },
+   "apiBlockIndex": 1,
+   "requestId": "req_011ChbXMTnZ2pT7xWTeFc3b3",
+   "requestRef": "90fd7f48-4483-4305-a927-2633a908bf54",
+   "requestedModel": "claude-haiku-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "ea15f754-b9ef-41e2-9dee-30b5096c5949",
+   "timestamp": "2026-12-01T19:02:36.523Z",
+   "advisorModel": "claude-opus-5-5",
+   "effort": "xhigh",
+   "perTurnEffort": "xhigh",
+   "madeBy": "model",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "ea15f754-b9ef-41e2-9dee-30b5096c5949",
+   "isSidechain": false,
+   "promptId": "05b01524-7412-45c1-a97e-a08c8f322079",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01Em5roQSgToQGy1FSNuimUi",
+      "type": "tool_result",
+      "content": "1\tconteudo de teste\n2\t"
+     }
+    ]
+   },
+   "uuid": "0895619a-3cd2-4d91-a28d-0dde72b6dc1f",
+   "timestamp": "2026-12-01T19:02:36.597Z",
+   "toolUseResult": {
+    "type": "text",
+    "file": {
+     "filePath": "C:\\projeto\\nota.txt",
+     "content": "conteudo de teste\n",
+     "numLines": 2,
+     "startLine": 1,
+     "totalLines": 2
+    }
+   },
+   "sourceToolAssistantUUID": "ea15f754-b9ef-41e2-9dee-30b5096c5949",
+   "toolResultScreened": false,
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "a81faf6d-178b-494f-b746-1165f7c494dd",
+   "isSidechain": false,
+   "attachment": {
+    "type": "queued_command",
+    "prompt": "Escreva tambem a palavra KIWI.",
+    "source_uuid": "22222222-2222-4222-8222-222222222222",
+    "delivery_id": "3ecde7ac-b378-42e9-9ade-cd5153fefee0",
+    "commandMode": "prompt",
+    "rowSource": "local",
+    "timestamp": "2026-12-01T19:02:36.578Z",
+    "hostsOwnTurn": true
+   },
+   "type": "attachment",
+   "uuid": "c84fee30-d2fe-4cb5-9067-a35df3a423e9",
+   "timestamp": "2026-12-01T19:02:36.578Z",
+   "rendered": [
+    {
+     "content": "<system-reminder>\nThe user sent a new message while you were working:\nEscreva tambem a palavra KIWI.\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>"
+    }
+   ],
+   "renderedRole": "system",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "e8c1ffbc-cd30-49ef-bcd9-3e5976eb9e9c",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMfzHMoGE2LbihQEpi",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "x"
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3114,
+     "cache_read_input_tokens": 40178,
+     "output_tokens": 337,
+     "output_tokens_details": {
+      "thinking_tokens": 207
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3114,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 337,
+       "cache_read_input_tokens": 40178,
+       "cache_creation_input_tokens": 3114,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3114
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "thinkingDurationMs": 946,
+   "thinkingDisplay": "updates",
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChbXMftaeaUtZfbobYwCb",
+   "requestRef": "1c315e02-9e20-4c50-ae17-0eb1ffc77451",
+   "requestedModel": "claude-haiku-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "36fd76ab-e977-42a4-b255-ac197517283b",
+   "timestamp": "2026-12-01T19:02:38.446Z",
+   "advisorModel": "claude-opus-5-5",
+   "effort": "xhigh",
+   "perTurnEffort": "xhigh",
+   "madeBy": "model",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "36fd76ab-e977-42a4-b255-ac197517283b",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMfzHMoGE2LbihQEpi",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01K2ZA87YMGmdrWoVE8pfaY1",
+      "name": "Read",
+      "input": {
+       "file_path": "C:\\projeto\\nota.txt"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3114,
+     "cache_read_input_tokens": 40178,
+     "output_tokens": 337,
+     "output_tokens_details": {
+      "thinking_tokens": 207
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 3114,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 337,
+       "cache_read_input_tokens": 40178,
+       "cache_creation_input_tokens": 3114,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 3114
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 578,
+   "wireToolInputs": {
+    "toolu_01K2ZA87YMGmdrWoVE8pfaY1": {
+     "file_path": "C:\\projeto\\nota.txt"
+    }
+   },
+   "apiBlockIndex": 1,
+   "requestId": "req_011ChbXMftaeaUtZfbobYwCb",
+   "requestRef": "1c315e02-9e20-4c50-ae17-0eb1ffc77451",
+   "requestedModel": "claude-haiku-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "9b269ff6-acbc-4681-bd02-db3d474ed63d",
+   "timestamp": "2026-12-01T19:02:39.025Z",
+   "advisorModel": "claude-opus-5-5",
+   "effort": "xhigh",
+   "perTurnEffort": "xhigh",
+   "madeBy": "model",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "9b269ff6-acbc-4681-bd02-db3d474ed63d",
+   "isSidechain": false,
+   "promptId": "05b01524-7412-45c1-a97e-a08c8f322079",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01K2ZA87YMGmdrWoVE8pfaY1",
+      "type": "tool_result",
+      "content": "1\tconteudo de teste\n2\t"
+     }
+    ]
+   },
+   "uuid": "183f2448-23e0-45d9-acd1-05a23d597771",
+   "timestamp": "2026-12-01T19:02:39.055Z",
+   "toolUseResult": {
+    "type": "text",
+    "file": {
+     "filePath": "C:\\projeto\\nota.txt",
+     "content": "conteudo de teste\n",
+     "numLines": 2,
+     "startLine": 1,
+     "totalLines": 2
+    }
+   },
+   "sourceToolAssistantUUID": "9b269ff6-acbc-4681-bd02-db3d474ed63d",
+   "toolResultScreened": false,
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  },
+  {
+   "parentUuid": "3d9bf4cc-6ff5-4e3c-930d-cfcb8fb33e6e",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChbXMqznGkPiHQYz92X7g",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Li o `nota.txt` duas vezes e as duas leituras deram o mesmo resultado. O conteúdo é:\n\n```\nconteudo de teste\n```\n\nTambém escrevo a palavra pedida: **KIWI**"
+     }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 378,
+     "cache_read_input_tokens": 43292,
+     "output_tokens": 76,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     },
+     "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+     },
+     "service_tier": "standard",
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 378,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "inference_geo": "global",
+     "iterations": [
+      {
+       "input_tokens": 2,
+       "output_tokens": 76,
+       "cache_read_input_tokens": 43292,
+       "cache_creation_input_tokens": 378,
+       "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 378
+       },
+       "type": "message"
+      }
+     ],
+     "speed": "standard",
+     "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChbXMqqriE2gJvcRJAdzg",
+   "requestRef": "73d94575-d7df-487d-b09b-bb5f8e1acaea",
+   "requestedModel": "claude-haiku-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "b88b3b45-1bf8-4224-91df-446824faf9e1",
+   "timestamp": "2026-12-01T19:02:40.255Z",
+   "advisorModel": "claude-opus-5-5",
+   "effort": "xhigh",
+   "perTurnEffort": "xhigh",
+   "madeBy": "model",
+   "userType": "external",
+   "sessionId": "664acbce-361c-41d0-88ba-980ae58ba95f",
+   "dataFlowOn": true
+  }
+ ]
+}

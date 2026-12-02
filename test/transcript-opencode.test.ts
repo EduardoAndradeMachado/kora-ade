@@ -98,6 +98,42 @@ async function readAll(): Promise<TranscriptPage> {
   return all
 }
 
+describe('OpenCode 2.4: partes da resposta em session_part', () => {
+  // Formato visto no banco real do 2.4.1: a linha do passo fica com content [] e cada parte vira uma linha de
+  // session_part, na ordem de ordinal.
+  beforeEach(() => {
+    db.exec(`
+      create table session_part (
+        message_id text not null, session_id text not null, ordinal integer not null, type text not null,
+        call_id text, time_created integer not null, time_updated integer not null, data text not null
+      );
+    `)
+  })
+  const part = (messageId: string, ordinal: number, data: Part): void => {
+    db.prepare('insert into session_part values (?, ?, ?, ?, ?, ?, ?, ?)').run(messageId, SID, ordinal, String(data['type']), (data['id'] as string | undefined) ?? null, clock, clock, JSON.stringify(data))
+  }
+
+  it('texto e chamada de ferramenta saem de session_part quando a linha do passo vem vazia', async () => {
+    insert('user', user('diga olá'))
+    const id = insert('assistant', step([]))
+    part(id, 2, tool('call_ls', 'list', { path: 'C:\\p' }, 'completed', 'a.ts'))
+    part(id, 0, reasoning('pensando'))
+    part(id, 1, text('Olá! Como posso ajudar?'))
+    insert('idle', idle())
+    const { items } = await page()
+    expect(kinds(items)).toEqual(['user', 'assistant', 'tool', 'result', 'turn'])
+    expect(find(items, 'assistant')[0]!.text).toBe('Olá! Como posso ajudar?')
+    expect(find(items, 'tool')[0]).toMatchObject({ toolId: 'call_ls', name: 'list' })
+  })
+
+  it('linha antiga com content preenchido não mistura com session_part', async () => {
+    const id = insert('assistant', step([text('do content')]))
+    part(id, 0, text('da tabela nova'))
+    const { items } = await page()
+    expect(find(items, 'assistant').map((i) => i.text)).toEqual(['do content'])
+  })
+})
+
 describe('mapeamento das linhas do OpenCode', () => {
   it('mensagem da pessoa com imagem vira balão; instruções e lembretes para o modelo não aparecem', async () => {
     insert('agent-switched', { time: { created: clock }, agent: 'plan', previous: 'build' })

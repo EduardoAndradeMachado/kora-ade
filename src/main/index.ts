@@ -2,6 +2,7 @@ import { basename, dirname, join } from 'node:path'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, release, totalmem } from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { rm, writeFile } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, shell, Tray } from 'electron'
 import { minWindowSize } from './window-size'
 import { is } from '@electron-toolkit/utils'
@@ -45,6 +46,10 @@ import { reattachPlan } from './terminal-reattach'
 import { releaseStuckDrag } from './stuck-drag'
 import type { UpdateStatus } from '../shared/update'
 import { AccountActionSchema, AdminRequestSchema, type AccountAction, type MobileStatus } from '../shared/mobile'
+import { TranscriptCursorSchema } from '../shared/transcript'
+import { SessionCommandSchema, type SessionEvent, type SessionStatus } from '../shared/agent-session'
+import { presentItems } from './agent-session/harness'
+import { SessionHost } from './agent-session/host'
 import { accountClient } from './remote/account'
 import { resolveTerminalLink } from './terminal-links'
 import { nameArg, numberArg, pathArg, pathListArg, textArg } from './ipc-args'
@@ -85,10 +90,10 @@ import { gitAddToIgnore } from './git-ignore'
 import { gitApplyHunk, gitHunks } from './git-hunks'
 import { KORA_FILE_PRIVILEGED_SCHEMES, registerKoraFileProtocol } from './file-protocol'
 import { defaultAppFor } from './file-assoc'
-import { fileHolders, filesHolders, listProcesses, withCreationTime } from './processes'
+import { descendants, fileHolders, filesHolders, listProcesses, withCreationTime } from './processes'
 import { AlertsSchema, FILE_FONT, ProjectGroupSchema, TERMINAL_FONT, ThemePreferenceSchema, ZOOM, type KoraState } from '../shared/state'
 import { z } from 'zod'
-import { AgentRefSchema, AgentSessionSchema, type AgentActivity, type AgentSession, type Startup } from '../shared/agent'
+import { AgentRefSchema, AgentSessionSchema, HandoffFlagsSchema, type AgentActivity, type AgentSession, type Startup } from '../shared/agent'
 import type { CloseKind, CreateResult, Launch, SaveResult, TabRef } from '../shared/ipc'
 
 // A detecção roda quando as pastas dos agentes mudam; a volta periódica só cobre o que não deixa rastro
@@ -151,16 +156,25 @@ function mobileChanged(): void {
 
 const terminals = new Terminals({
   onData: (id, data, sequence) => {
+    lastOutput.set(id, Date.now())
     mainWindow?.webContents.send('terminal:data', id, data, sequence)
     mobileServer?.publishData(id, data, sequence)
   },
   onExit: (id, exitCode, pid) => {
     registry?.remove(pid)
+    // Aba suspensa e reaberta logo em seguida: a saída do processo antigo chega com o novo já rodando, e não é da aba.
+    if (terminals.pids().has(id)) return
     activities.delete(id)
+    for (const listener of activityListeners) listener(id, null)
+    lastOutput.delete(id)
+    spawnedAt.delete(id)
+    // O chat da aba acompanhava este terminal: fecha junto, e continuar abre de novo.
+    if (sessionHost.has(id)) void sessionHost.close(id)
     mainWindow?.webContents.send('terminal:exit', id, exitCode)
     mobileServer?.publishState()
   },
   onSpawn: (id, pid) => {
+    spawnedAt.set(id, Date.now())
     job?.assign(pid)
     registerLaunch(id, pid)
   }
@@ -210,13 +224,61 @@ const metricsSources: MetricsSources = {
 // Os agentes gravam a conversa aos pedaços durante o turno: no máximo um aviso por conversa a cada 250 ms ao modo
 // leitura do celular. Só das conversas abertas em alguma aba; as de fora do Kora não interessam.
 const transcriptTimers = new Map<string, NodeJS.Timeout>()
+const desktopTranscribe = createTranscriber()
+const dictations = new Map<number, AbortController>()
+const DICTATION_MAX_BYTES = 8 * 1024 * 1024
 function transcriptChanged(sessionId: string): void {
   if (transcriptTimers.has(sessionId) || !state.tabs.some((tab) => tab.agent?.sessionId === sessionId)) return
   transcriptTimers.set(sessionId, setTimeout(() => {
     transcriptTimers.delete(sessionId)
     mobileServer?.publishTranscript({ sessionId })
+    mainWindow?.webContents.send('transcript:changed', sessionId)
   }, 250))
 }
+const chatStatus = new Map<string, SessionStatus>()
+const sessionHost = new SessionHost({
+  tab: (tabId) => state.tabs.find((t) => t.id === tabId),
+  lens: (tabId, agent) => ({
+    ensureTerminal: async () => {
+      if (terminals.pids().has(tabId)) {
+        // Aberto agora há pouco (pelo PC, junto com o chat): o agente pode ainda estar subindo.
+        if (Date.now() - (spawnedAt.get(tabId) ?? 0) < AGENT_STARTING_MS) await waitAgentReady(tabId)
+        return
+      }
+      const tab = state.tabs.find((t) => t.id === tabId)
+      if (!tab) throw new Error('A aba desta conversa não existe mais.')
+      // Aberto pelo chat (no celular ou numa aba adormecida): o terminal sobe num tamanho comum; a tela que o mostrar
+      // depois ajusta.
+      launchTerminal({ id: tab.id, projectId: tab.projectId, title: tab.title, ...(tab.dir ? { dir: tab.dir } : {}) }, LENS_COLS, LENS_ROWS, { type: 'resume', agent })
+      // O PC e o celular passam a mostrar a aba viva, ligada a este terminal.
+      mobileChanged()
+      await waitAgentReady(tabId)
+    },
+    agentAlive: () => agentAlive(tabId),
+    submit: (text, images) => terminals.submit(tabId, text, agent.kind, images),
+    keys: (data) => terminals.write(tabId, data),
+    activity: () => activities.get(tabId) ?? null,
+    onActivity: (listener) => {
+      const watch = (id: string, activity: AgentActivity | null): void => { if (id === tabId) listener(activity) }
+      activityListeners.add(watch)
+      return () => { activityListeners.delete(watch) }
+    }
+  }),
+  send: (tabId, event: SessionEvent) => {
+    mainWindow?.webContents.send('session:event', tabId, event)
+    mobileServer?.publishSession(tabId, event)
+    // A lista de abas do celular mostra "Trabalhando" pelo estado da sessão: só a troca de estado republica a lista.
+    const status = event.type === 'snapshot' ? event.snapshot.status : event.type === 'patch' ? event.patch.status : undefined
+    if (status && status !== chatStatus.get(tabId)) {
+      chatStatus.set(tabId, status)
+      mobileServer?.publishState()
+    }
+  },
+  // A lista do celular mostra se o chat da aba está aberto.
+  changed: () => {
+    mobileServer?.publishState()
+  }
+})
 const agentFolders = new FolderWatch(
   [
     { dir: agentDirs.claudeSessions, recursive: false },
@@ -328,10 +390,42 @@ function traceIpc(): void {
 }
 
 const activities = new Map<string, AgentActivity | null>()
+// O chat (a lente de cada aba) acompanha o "trabalhando" pelo mesmo detector das abas.
+const activityListeners = new Set<(tabId: string, activity: AgentActivity | null) => void>()
+// Tamanho do terminal que o chat sobe sozinho (celular ou aba adormecida), até uma tela ajustar.
+const LENS_COLS = 120
+const LENS_ROWS = 40
+// Agente subindo: pronto quando já desenhou e ficou quieto um instante (prazo máximo para os que demoram).
+const AGENT_READY_QUIET_MS = 800
+const AGENT_READY_MAX_MS = 15_000
+const lastOutput = new Map<string, number>()
+// Terminal que acabou de subir: o agente ainda pode não aparecer para o detector; outro "resume" nesse meio não o derruba.
+const AGENT_STARTING_MS = 15_000
+const spawnedAt = new Map<string, number>()
+
+// O agente ainda roda no terminal da aba, e não só o PowerShell que sobra quando ele sai: há algum programa rodando
+// dentro do shell da aba. Pela árvore de processos, e não pelo detector: o lock do Codex só aparece na primeira mensagem
+// e o OpenCode o detector não enxerga.
+function agentAlive(tabId: string): boolean {
+  const pid = terminals.pids().get(tabId)
+  if (pid === undefined) return false
+  return descendants(pid, listProcesses()).some((p) => !/^conhost\.exe$/i.test(p.name))
+}
+
+async function waitAgentReady(tabId: string): Promise<void> {
+  const started = Date.now()
+  while (Date.now() - started < AGENT_READY_MAX_MS) {
+    const last = lastOutput.get(tabId)
+    // Silêncio sozinho não basta: o PowerShell desenha o prompt antes de o agente subir.
+    if (last !== undefined && Date.now() - last >= AGENT_READY_QUIET_MS && agentAlive(tabId)) return
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+}
 
 function setActivity(tabId: string, activity: AgentActivity | null): void {
   if ((activities.get(tabId) ?? null) === activity) return
   activities.set(tabId, activity)
+  for (const listener of activityListeners) listener(tabId, activity)
   mainWindow?.webContents.send('tab:activity', tabId, activity)
   mobileServer?.publishState()
 }
@@ -463,6 +557,7 @@ function createWindow(): void {
     else hideToTray()
   })
   mainWindow.on('closed', () => {
+    void sessionHost.closeAll()
     terminals.killAll()
     mainWindow = null
   })
@@ -615,7 +710,14 @@ function launchTerminal(tab: TabRef, cols: number, rows: number, launch: Launch)
     startup = { kind: 'antigravity', mode: 'new' }
   } else if (launch.type === 'resume') {
     const agent = AgentSessionSchema.parse(launch.agent)
-    startup = { kind: agent.kind, mode: 'resume', sessionId: agent.sessionId }
+    const flags = launch.flags ? HandoffFlagsSchema.parse(launch.flags) : undefined
+    startup = agent.kind === 'codex' ? { kind: 'codex', mode: 'resume', sessionId: agent.sessionId } : { kind: agent.kind, mode: 'resume', sessionId: agent.sessionId, ...(flags ? { flags } : {}) }
+  }
+  // Retomar a mesma conversa com o agente ainda rodando (o chat já subiu o terminal, ou outro aparelho): não derruba e
+  // sobe de novo, só ajusta o tamanho. Dois "resume" da mesma conversa brigariam pelo arquivo dela.
+  if (launch.type === 'resume' && terminals.pids().has(tab.id) && (agentAlive(tab.id) || Date.now() - (spawnedAt.get(tab.id) ?? 0) < AGENT_STARTING_MS)) {
+    terminals.resize(tab.id, cols, rows)
+    return
   }
   // A interface pode achar que a aba está adormecida enquanto o pty antigo ainda vive; o pedido novo substitui o
   // antigo em vez de falhar.
@@ -1094,6 +1196,40 @@ function registerIpc(): void {
   )
   ipcMain.handle('metrics:day', (_e, since: unknown) => dayMetrics(metricsSources, z.number().finite().parse(since)))
 
+  // Chat do PC: a conversa vem da mesma leitura do modo texto do celular.
+  ipcMain.handle('transcript:page', (_e, tabId: unknown, cursor: unknown) => {
+    const tab = state.tabs.find((t) => t.id === z.string().parse(tabId))
+    if (!tab?.agent) throw new Error('Esta aba não tem conversa de agente para ler.')
+    const kind = tab.agent.kind
+    return agentTranscript(metricsSources, { kind, sessionId: tab.agent.sessionId }, projectRoot(tab.projectId), TranscriptCursorSchema.parse(cursor))
+      .then((page) => ({ ...page, items: presentItems(kind, page.items) }))
+  })
+  // Ditado do chat do PC: o áudio gravado na janela vai ao Transcritor como o do celular (mesmo perfil, mesma limpeza).
+  ipcMain.handle('dictation:available', () => transcriberInstalled())
+  ipcMain.handle('dictation:transcribe', async (_e, id: unknown, audio: unknown) => {
+    const key = z.number().int().parse(id)
+    if (!(audio instanceof Uint8Array) || audio.byteLength === 0) throw new Error('O áudio chegou vazio.')
+    if (audio.byteLength > DICTATION_MAX_BYTES) throw new Error('Áudio grande demais: o limite é 8 MB.')
+    const dir = join(app.getPath('temp'), 'kora-audio')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `fala-pc-${Date.now()}-${randomUUID().slice(0, 8)}.webm`)
+    const gone = new AbortController()
+    dictations.set(key, gone)
+    try {
+      await writeFile(file, audio)
+      return await desktopTranscribe(file, gone.signal)
+    } finally {
+      dictations.delete(key)
+      // Cancelado no meio, o Transcritor ainda pode estar com o arquivo aberto: no Windows o rm falha com EBUSY.
+      await rm(file, { force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {})
+    }
+  })
+  ipcMain.on('dictation:cancel', (_e, id: unknown) => dictations.get(Number(id))?.abort())
+  ipcMain.handle('session:open', (_e, tabId: unknown) => sessionHost.open(z.string().parse(tabId)))
+  ipcMain.handle('session:close', (_e, tabId: unknown) => sessionHost.close(z.string().parse(tabId)))
+  ipcMain.handle('session:snapshot', (_e, tabId: unknown) => sessionHost.snapshot(z.string().parse(tabId)))
+  ipcMain.handle('session:command', (_e, tabId: unknown, command: unknown) => sessionHost.command(z.string().parse(tabId), SessionCommandSchema.parse(command)))
+
   // Conversa ligada a uma aba (rodando ou adormecida) não é apagada: o "Continuar" dela passaria a falhar.
   ipcMain.handle('sessions:delete', async (_e, projectId: string, session: unknown) => {
     const { kind, sessionId } = AgentRefSchema.parse(session)
@@ -1135,6 +1271,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('tabs:save', (_e, tabs: TabRef[], baseline?: TabRef[]) => {
     commit(mergeTabs(state, tabs, baseline))
+    for (const tabId of sessionHost.openTabs()) if (!state.tabs.some((t) => t.id === tabId)) void sessionHost.close(tabId)
   })
 
   ipcMain.handle('tab:set-agent', (_e, tab: TabRef, agent: unknown) => {
@@ -1391,6 +1528,14 @@ void app.whenReady().then(() => {
     transcript: (agent, path, cursor) => agentTranscript(metricsSources, agent, path, cursor),
     skills: (agent, path) => agentSkills(metricsSources, agent, path),
     dictation: transcriberInstalled,
+    chat: {
+      isOpen: (tabId) => sessionHost.has(tabId),
+      open: (tabId) => sessionHost.open(tabId),
+      close: (tabId) => sessionHost.close(tabId),
+      command: (tabId, command) => sessionHost.command(tabId, command),
+      snapshot: (tabId) => sessionHost.snapshot(tabId),
+      present: presentItems
+    },
     accounts: () => claudeAccounts.list(),
     switchAccount: async (id) => {
       await claudeAccounts.switchTo(id)
@@ -1461,6 +1606,7 @@ void app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  void sessionHost.closeAll()
   terminals.killAll()
   app.quit()
 })

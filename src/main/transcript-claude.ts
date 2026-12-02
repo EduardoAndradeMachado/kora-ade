@@ -103,8 +103,11 @@ export function claudeItems(entry: Entry): TranscriptItem[] {
   }
   if (type === 'attachment') {
     // Mensagem escrita enquanto o agente trabalhava: entra na conversa como anexo do turno, não como linha de usuário.
-    const a = entry['attachment'] as { type?: string; prompt?: unknown; commandMode?: string } | undefined
-    if (a?.type === 'queued_command' && a.commandMode === 'prompt' && typeof a.prompt === 'string') return userItems(base, at, a.prompt)
+    // Com imagem junto, o prompt vem em blocos (imagem e texto) em vez de texto simples.
+    // O id do balão é o da mensagem enviada (source_uuid), o mesmo do eco que o chat recebeu ao vivo: assim o balão
+    // não aparece duas vezes quando o arquivo chega.
+    const a = entry['attachment'] as { type?: string; prompt?: unknown; commandMode?: string; source_uuid?: unknown } | undefined
+    if (a?.type === 'queued_command' && a.commandMode === 'prompt' && (typeof a.prompt === 'string' || Array.isArray(a.prompt))) return userItems(typeof a.source_uuid === 'string' && a.source_uuid ? a.source_uuid : base, at, a.prompt)
     return []
   }
   const message = entry['message'] as { content?: unknown } | undefined

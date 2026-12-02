@@ -7,6 +7,7 @@ import { opensTerminal } from '../src/shared/agent-commands'
 import type { TranscriptItem } from '../src/shared/transcript'
 import { agentTranscript } from '../src/main/transcript'
 import { claudeProjectDir } from '../src/main/sessions'
+import streamVsFile from './fixtures/claude-stream-vs-file.json'
 
 // Linhas no formato do Claude Code 2.1 (capturadas de transcripts reais e anonimizadas; só os campos que contam).
 const user = (uuid: string, content: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -58,6 +59,16 @@ describe('claudeItems', () => {
     const queued = { type: 'attachment', uuid: 'q1', timestamp: 't', attachment: { type: 'queued_command', prompt: 'e o teste?', commandMode: 'prompt', origin: { kind: 'human' } } }
     expect(claudeItems(queued)).toMatchObject([{ kind: 'user', text: 'e o teste?' }])
     expect(claudeItems({ ...queued, attachment: { ...queued.attachment, commandMode: 'task-notification' } })).toEqual([])
+  })
+
+  it('mensagem enfileirada com imagem (prompt em blocos, formato do Claude Code 2.1.333) também aparece como balão', () => {
+    const queued = {
+      type: 'attachment',
+      uuid: 'q2',
+      timestamp: '2026-12-01T18:25:23.499Z',
+      attachment: { type: 'queued_command', prompt: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR' } }, { type: 'text', text: 'pq esse espaço tood?' }], commandMode: 'prompt', hostsOwnTurn: true }
+    }
+    expect(claudeItems(queued)).toMatchObject([{ kind: 'user', text: 'pq esse espaço tood?' }])
   })
 
   it('meta, subagente, resumo da compactação e tipos desconhecidos não aparecem', () => {
@@ -241,4 +252,25 @@ describe('status pelo despachante', () => {
     expect(first.status?.mode).toBe('acceptEdits')
   })
 
+})
+
+// Fluxo do `claude -p --output-format stream-json --replay-user-messages` e o arquivo que ele grava, capturados da mesma
+// conversa (duas leituras e uma mensagem comum absorvida no meio do turno). O chat mostra os itens do fluxo na hora e
+// junta os do arquivo depois: os ids precisam bater, senão cada mensagem aparece duas vezes.
+describe('itens ao vivo do Claude e itens do arquivo', () => {
+  const ids = (entries: Record<string, unknown>[]): string[] => entries.flatMap((e) => claudeItems({ timestamp: 't', ...e }).map((i) => `${i.kind}:${i.id}`))
+
+  it('cada item do fluxo tem o mesmo id do item da mesma conversa lido do arquivo', () => {
+    const live = ids(streamVsFile.stream as Record<string, unknown>[])
+    const file = new Set(ids(streamVsFile.file as Record<string, unknown>[]))
+    expect(live.length).toBeGreaterThan(4)
+    expect(live.filter((id) => !file.has(id))).toEqual([])
+  })
+
+  it('a mensagem absorvida no meio do turno vira um balão só: o anexo do arquivo usa o id da mensagem enviada', () => {
+    const absorbed = (streamVsFile.stream as Record<string, unknown>[]).filter((m) => m['isReplay'] === true).at(-1)!
+    const balloon = claudeItems({ timestamp: 't', ...absorbed }).find((i) => i.kind === 'user')!
+    const fromFile = (streamVsFile.file as Record<string, unknown>[]).flatMap((e) => claudeItems({ timestamp: 't', ...e })).filter((i) => i.kind === 'user' && 'text' in i && i.text === (balloon as { text: string }).text)
+    expect(fromFile.map((i) => i.id)).toEqual([balloon.id])
+  })
 })

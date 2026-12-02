@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usefulTabTitle } from '@/lib/tab-title'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FILE_FONT, GROUP_NAME_MAX, stepValue, TERMINAL_FONT, ZOOM, type KoraState, type Project, type ProjectGroup } from '@shared/state'
-import type { AgentSession } from '@shared/agent'
+import type { AgentKind, AgentSession } from '@shared/agent'
 import { viewerFor } from '@shared/file-kind'
 import { arrangeProjects, reorder, sortBySection, type Place, type ProjectDrop } from '@shared/arrange'
 import { moveAmongSiblings, nestGroup, placeGroup, removeGroup, setGroupHidden } from '@shared/groups'
@@ -8,6 +9,8 @@ import type { CloseKind, ErrorSummary, Launch, SessionSummary, TabRef } from '@s
 import { Sidebar, type GroupAction } from '@/components/Sidebar'
 import { TabBar, type Tab } from '@/components/TabBar'
 import { TerminalView } from '@/components/TerminalView'
+import { ChatView } from '@/components/ChatView'
+import { desktopBridge } from '@/components/chat-bridge'
 import { RightPanel } from '@/components/RightPanel'
 import { MarkdownTab } from '@/components/MarkdownView'
 import { PdfView } from '@/components/PdfView'
@@ -100,6 +103,20 @@ const DEFAULT_TITLE: Record<NewTabChoice, string> = {
   existing: 'Sessão fixada'
 }
 
+// Chat das abas de agente: lente sobre o terminal, que segue vivo por baixo. No PC o padrão é o terminal; a escolha de
+// cada conversa fica lembrada neste aparelho.
+// Agentes cuja conversa o chat sabe ler do arquivo; o chat é uma lente sobre o terminal deles.
+const CHAT_AGENTS = new Set<AgentKind>(['claude', 'antigravity', 'opencode', 'codex'])
+const TAB_MODES_KEY = 'kora.dev.tab-modes'
+type TabMode = 'chat' | 'terminal'
+function initialTabModes(): Record<string, TabMode> {
+  try {
+    return JSON.parse(localStorage.getItem(TAB_MODES_KEY) ?? '{}') as Record<string, TabMode>
+  } catch {
+    return {}
+  }
+}
+
 function initialRightPanel(): boolean {
   try {
     const saved = localStorage.getItem(RIGHT_PANEL_KEY)
@@ -141,6 +158,9 @@ export function App(): React.JSX.Element {
   const [tabs, setTabs] = useState<TabsByProject>({})
   const [activeTab, setActiveTab] = useState<Record<string, string | undefined>>({})
   const [rightPanelOpen, setRightPanelOpen] = useState(initialRightPanel)
+  const [tabModes, setTabModes] = useState(initialTabModes)
+  const tabModesRef = useRef(tabModes)
+  tabModesRef.current = tabModes
   const [error, setError] = useState<string | null>(null)
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null)
   const [tabMenu, setTabMenu] = useState<{ projectId: string; tabId: string; where: TabPlace; x: number; y: number } | null>(null)
@@ -663,7 +683,34 @@ export function App(): React.JSX.Element {
     launch(projectId, { id: tab.id, projectId, title: tab.title, ...(tab.dir ? { dir: tab.dir } : {}) }, how)
   }
 
+  const setTabMode = (tabId: string, mode: TabMode): void => setTabModes((cur) => {
+    const next = { ...cur, [tabId]: mode }
+    try {
+      localStorage.setItem(TAB_MODES_KEY, JSON.stringify(next))
+    } catch {
+      // só não fica lembrado
+    }
+    return next
+  })
+  const chatAgentOf = (tab: Tab): AgentSession | null =>
+    tab.kind === 'terminal' && tab.agent && CHAT_AGENTS.has(tab.agent.kind) ? tab.agent : null
+  // No PC o terminal é o padrão; a escolha de cada conversa fica lembrada neste aparelho.
+  const isChatTab = (tab: Tab): boolean => chatAgentOf(tab) !== null && tabModes[tab.id] === 'chat'
+
+
+  // Trocar entre texto e terminal só muda o que aparece: o terminal segue vivo por baixo do chat, e nada é encerrado.
+  const showChat = (tab: Extract<Tab, { kind: 'terminal' }>): void => setTabMode(tab.id, 'chat')
+  // Continuar no texto: quem sobe o terminal é a lente do chat (no processo principal). A tela do PC só se prepara para
+  // receber; se ela também subisse, o segundo terminal mataria o primeiro e a aba pareceria adormecida.
+  const resumeInChat = (tabId: string): void => {
+    terminalBus.expect(tabId)
+    reattached.current.add(tabId)
+    patchTerminal(tabId, { live: true })
+  }
+  const showTerminal = (tabId: string): void => setTabMode(tabId, 'terminal')
+
   const autoTitle = (tabId: string, title: string): void => {
+    if (!usefulTabTitle(title)) return
     setTabs((prev) =>
       Object.fromEntries(
         Object.entries(prev).map(([pid, list]) => [
@@ -1088,6 +1135,8 @@ export function App(): React.JSX.Element {
   // Suspender encerra o processo (Claude/Codex e o shell) e libera a memória, mas a aba fica com o
   // vínculo da sessão e o "Continuar chat" — é parar o trabalho sem fechar a aba nem o app.
   const suspendTab = (tabId: string): void => {
+    // A lente do chat da aba para de acompanhar o terminal que vai ser encerrado.
+    void window.kora.sessionClose(tabId).catch(() => {})
     saveScrollbackNow(tabId)
     window.kora.killTerminal(tabId)
     terminalBus.forget(tabId)
@@ -1151,14 +1200,17 @@ export function App(): React.JSX.Element {
         onSelect: () => setRenameRequest((r) => ({ tabId: tab.id, where, n: (r?.n ?? 0) + 1 }))
       }
     ]
-    if (tab.live) {
+    // A aba vem como a barra lateral mostra; o terminal aberto por outro aparelho numa aba de chat só aparece na lista
+    // real, e precisa poder ser suspenso daqui também.
+    const terminalRunning = Object.values(tabs).flat().some((t) => t.id === tab.id && t.kind === 'terminal' && t.live)
+    if (tab.live || terminalRunning) {
       items.push({
         label: tab.agent ? 'Suspender sessão' : 'Encerrar terminal',
         icon: <Icon name={tab.agent ? 'pausar' : 'parar'} />,
         onSelect: () => suspendTab(tab.id)
       })
     } else if (tab.agent) {
-      items.push({ label: 'Continuar chat', icon: <Icon name="retomar" />, onSelect: () => resumeTab(projectId, tab, false) })
+      items.push({ label: 'Continuar chat', icon: <Icon name="retomar" />, onSelect: () => (isChatTab(tab) ? resumeInChat(tab.id) : resumeTab(projectId, tab, false)) })
     } else {
       items.push({ label: 'Abrir terminal', icon: <Icon name="terminal" />, onSelect: () => resumeTab(projectId, tab, true) })
     }
@@ -1180,7 +1232,8 @@ export function App(): React.JSX.Element {
 
   const menuTab = tabMenu ? (tabs[tabMenu.projectId] ?? []).find((t) => t.id === tabMenu.tabId) : undefined
 
-  const projectTabs = selected ? (tabs[selected.id] ?? []) : []
+  const shownTabs: TabsByProject = tabs
+  const projectTabs = selected ? (shownTabs[selected.id] ?? []) : []
   const shownTab = selected ? projectTabs.find((t) => t.id === activeTab[selected.id]) : undefined
   const activeTerminal = shownTab?.kind === 'terminal' ? shownTab : undefined
 
@@ -1202,7 +1255,7 @@ export function App(): React.JSX.Element {
           projects={state.projects}
           groups={state.groups}
           onGroupAction={(action) => void groupAction(action)}
-          tabs={tabs}
+          tabs={shownTabs}
           selectedId={selectedId}
           activeTab={activeTab}
           onSelectProject={setSelectedId}
@@ -1482,35 +1535,58 @@ export function App(): React.JSX.Element {
                     />
                   )
                 }
+                const chatAgent = chatAgentOf(tab)
+                const chatMode = chatAgent !== null && isChatTab(tab)
                 if (!tab.live) {
                   return (
-                    <DormantView
-                      key={`${tab.id}:dormant`}
-                      agent={tab.agent}
-                      visible={visible}
-                      startEditing={editOnOpen.current.has(tab.id)}
-                      onResume={() => resumeTab(projectId, tab, false)}
-                      onShell={() => resumeTab(projectId, tab, true)}
-                      onSetAgent={(agent) => {
-                        editOnOpen.current.delete(tab.id)
-                        setTabAgent({ id: tab.id, projectId, title: tab.title }, agent)
-                      }}
-                    />
+                    <Fragment key={`${tab.id}:dormant`}>
+                      <DormantView
+                        agent={tab.agent}
+                        visible={visible}
+                        startEditing={editOnOpen.current.has(tab.id)}
+                        onResume={() => (chatMode ? resumeInChat(tab.id) : resumeTab(projectId, tab, false))}
+                        onShell={() => resumeTab(projectId, tab, true)}
+                        onSetAgent={(agent) => {
+                          editOnOpen.current.delete(tab.id)
+                          setTabAgent({ id: tab.id, projectId, title: tab.title }, agent)
+                        }}
+                      />
+                    </Fragment>
                   )
                 }
+                // O terminal fica sempre montado (e vivo); no texto ele só não aparece, e o chat lê a conversa do arquivo.
                 return (
-                  <TerminalView
-                    key={tab.id}
-                    id={tab.id}
-                    visible={visible}
-                    onTitle={(title) => autoTitle(tab.id, title)}
-                    onReady={(cols, rows) => void spawnWhenReady(tab.id, cols, rows)}
-                    reattach={reattached.current.has(tab.id)}
-                    fontSize={state.settings.terminalFontSize}
-                    projectId={projectId}
-                    onOpenPath={(rel, line) => openFromTerminal(projectId, rel, line)}
-                    agent={tab.agent?.kind}
-                  />
+                  <Fragment key={tab.id}>
+                    <TerminalView
+                      id={tab.id}
+                      visible={visible && !chatMode}
+                      onTitle={(title) => autoTitle(tab.id, title)}
+                      onReady={(cols, rows) => void spawnWhenReady(tab.id, cols, rows)}
+                      reattach={reattached.current.has(tab.id)}
+                      fontSize={state.settings.terminalFontSize}
+                      projectId={projectId}
+                      onOpenPath={(rel, line) => openFromTerminal(projectId, rel, line)}
+                      agent={tab.agent?.kind}
+                    />
+                    {chatAgent && chatMode && (
+                      <ChatView
+                        bridge={desktopBridge}
+                        tabId={tab.id}
+                        fontSize={state.settings.terminalFontSize}
+                        agent={chatAgent}
+                        projectId={projectId}
+                        projectPath={state.projects.find((p) => p.id === projectId)?.path ?? ''}
+                        visible={visible}
+                        onTerminal={() => showTerminal(tab.id)}
+                        onOpenPath={(rel, line) => openFromTerminal(projectId, rel, line)}
+                      />
+                    )}
+                    {chatAgent && !chatMode && visible && (
+                      <button type="button" className="kchat-totext" onClick={() => showChat(tab)}>
+                        <Icon name="conversa" />Texto
+                      </button>
+                    )}
+                  </Fragment>
                 )
               }))
             )}

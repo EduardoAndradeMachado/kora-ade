@@ -357,6 +357,14 @@ const BRAND = {
       <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
       <path d="M10.5 18h3" stroke={a} />
     </>
+  ),
+  modelo: (a) => (
+    <>
+      <rect x="4.5" y="7.5" width="15" height="11" rx="3" />
+      <path d="M12 7.5V4.5M3 12v3M21 12v3" />
+      <circle cx="12" cy="3.5" r="1" />
+      <path d="M9.5 12v1.5M14.5 12v1.5" stroke={a} />
+    </>
   )
 } satisfies Record<string, Draw>
 

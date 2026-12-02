@@ -115,6 +115,8 @@ function assistantUnits(row: Row, d: Data, final: boolean): Unit[] {
 interface Context {
   final: (row: Row) => boolean
   turnStart: (idleSeq: number) => number | null
+  // Do OpenCode 2.4 em diante as partes da resposta saem da linha do passo (content fica []) e vão para session_part.
+  parts: (messageId: string) => Part[]
 }
 
 // Linha que não dá para interpretar (JSON inválido, data nulo, estrutura trocada) vira nada, em vez de travar a conversa.
@@ -140,7 +142,7 @@ function dataUnits(row: Row, d: Data, ctx: Context): Unit[] {
       return one(text || images ? [{ kind: 'user', id: `${row.id}:user`, at, ...clip(text, TEXT_MAX), images }] : [])
     }
     case 'assistant':
-      return assistantUnits(row, d, ctx.final(row))
+      return assistantUnits(row, Array.isArray(d['content']) && d['content'].length > 0 ? d : { ...d, content: ctx.parts(row.id) }, ctx.final(row))
     case 'idle': {
       const items: TranscriptItem[] = []
       if (d['outcome'] === 'interrupted') items.push({ kind: 'note', id: `${row.id}:note`, at, text: 'Interrompido' })
@@ -205,6 +207,22 @@ function statusOf(session: SessionRow): TranscriptStatus {
   return status
 }
 
+const hasPartsTable = (db: DatabaseSync): boolean =>
+  (db.prepare("select count(*) as n from sqlite_master where type = 'table' and name = 'session_part'").get() as { n: number }).n === 1
+
+function partsReader(db: DatabaseSync): (messageId: string) => Part[] {
+  if (!hasPartsTable(db)) return () => []
+  const query = db.prepare('select data from session_part where message_id = ? order by ordinal')
+  return (messageId) => (query.all(messageId) as { data: string }[]).flatMap((row) => {
+    try {
+      const part = JSON.parse(row.data) as unknown
+      return part && typeof part === 'object' && !Array.isArray(part) ? [part as Part] : []
+    } catch {
+      return []
+    }
+  })
+}
+
 const hasTables = (db: DatabaseSync): boolean =>
   (db.prepare("select count(*) as n from sqlite_master where type = 'table' and name in ('session_v2', 'session_message')").get() as { n: number }).n === 2
 
@@ -252,7 +270,8 @@ function pageOf(db: DatabaseSync, sessionId: string, cursor: TranscriptCursor): 
     turnStart: (idleSeq) => {
       const previous = get<{ m: number | null }>("select max(seq) as m from session_message where session_id = ? and type = 'idle' and seq < ?", sessionId, idleSeq)?.m ?? -1
       return get<{ t: number }>("select time_created as t from session_message where session_id = ? and type in ('user', 'synthetic') and seq > ? and seq < ? order by seq limit 1", sessionId, previous, idleSeq)?.t ?? null
-    }
+    },
+    parts: partsReader(db)
   }
   const page = cursor.after !== undefined ? forward(db, sessionId, cursor.after, ctx) : backward(db, sessionId, cursor.before, cursor.limit, ctx, maxSeq, lastStep)
   return { ...page, status }

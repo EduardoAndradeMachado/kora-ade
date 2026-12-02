@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { AgentSessionSchema, type AgentActivity } from './agent'
+import { AgentSessionSchema, HandoffFlagsSchema, type AgentActivity } from './agent'
+import { SessionCommandSchema } from './agent-session'
 import { GROUP_NAME_MAX, type Alerts, type KoraState, type SavedTab } from './state'
 import type { AgentUsage } from './usage-types'
 import type { ClaudeAccountsView } from './claude-accounts'
@@ -42,7 +43,8 @@ export const MobileCommandSchema = z.discriminatedUnion('type', [
     images: z.array(z.string().min(1).max(4096)).max(10).default([]),
     files: z.array(z.string().min(1).max(4096)).max(10).default([])
   }).refine((command) => command.text.trim() !== '' || command.images.length > 0 || command.files.length > 0, 'Escreva uma mensagem ou anexe um arquivo.'),
-  z.object({ type: z.literal('resume'), tabId: id, ...size }),
+  // flags: o que o chat usava, para o TUI retomar igual (volta do chat para o terminal pelo celular).
+  z.object({ type: z.literal('resume'), tabId: id, ...size, flags: HandoffFlagsSchema.optional() }),
   z.object({ type: z.literal('suspend'), tabId: id }),
   z.object({ type: z.literal('close'), tabId: id }),
   z.object({ type: z.literal('rename'), tabId: id, title: z.string().trim().min(1).max(100) }),
@@ -61,7 +63,8 @@ export interface TerminalSnapshot { data: string; sequence: number; cols: number
 export const DESKTOP = 'desktop'
 // holder: a tela cujo tamanho o terminal está usando (DESKTOP ou o id do celular).
 export interface TerminalSizeEvent { id: string; cols: number; rows: number; holder: string }
-export interface MobileTab extends SavedTab { live: boolean; activity: AgentActivity | null; holder: string | null }
+// chatOpen: a lente do chat da aba está aberta no PC (o terminal segue vivo por baixo).
+export interface MobileTab extends SavedTab { live: boolean; activity: AgentActivity | null; holder: string | null; chatOpen?: boolean }
 export interface MobileState {
   projects: KoraState['projects']
   groups: KoraState['groups']
@@ -71,7 +74,13 @@ export interface MobileState {
   tabs: MobileTab[]
   // O PC tem o Transcritor, que transcreve o áudio do microfone do app.
   dictation: boolean
+  // O PC oferece o chat das abas de agente (a lente sobre o terminal, a mesma do PC).
+  nativeChat?: boolean
 }
+
+// Chat nativo pelo celular.
+export const ChatTabSchema = z.object({ tab: id })
+export const ChatCommandSchema = z.object({ tab: id, command: SessionCommandSchema })
 // Login e remoção de conta ficam no PC: os dois abrem o navegador de lá.
 export interface MobileUsage { usage: AgentUsage[]; accounts: ClaudeAccountsView['accounts']; activeUnknown: boolean }
 // Uma pasta do projeto, como o explorador do PC mostra. O status do git vem à parte (MobileGit), uma vez por visita:

@@ -1,3 +1,7 @@
+import type { SessionEvent } from '@shared/agent-session'
+import { MobileChat } from './MobileChat'
+import { mobileChatFeed } from './chat-bridge-mobile'
+import { EVENTS_REOPENED } from '@/components/chat-bridge'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MobileCommand, MobileFilesEvent, MobileState, MobileTab, MobileUsage, TerminalSizeEvent } from '@shared/mobile'
 import { publishFiles } from './file-events'
@@ -35,6 +39,8 @@ import { discardAudio } from './voice'
 import type { TranscriptEvent } from '@shared/transcript'
 
 const REOPEN_MS = 10_000
+// Escondido por mais que isto, o fluxo de eventos é reaberto ao voltar: o Android pode ter cortado a conexão sem erro.
+const STALE_HIDDEN_MS = 30_000
 
 const THEMES: { theme: ThemePreference; label: string; icon: IconName }[] = [
   { theme: 'system', label: 'Sistema', icon: 'temaSistema' },
@@ -58,6 +64,7 @@ let homeScroll = 0
 
 // Tamanho provisório para abrir o processo; a tela da sessão manda o tamanho real assim que monta.
 const START_SIZE = { cols: 60, rows: 30 }
+const NATIVE_AGENTS = new Set(['claude', 'antigravity', 'opencode', 'codex'])
 
 // Como as conversas abrem neste aparelho: a última escolha no botão vale para todas. Sem escolha, texto.
 type ChatMode = 'texto' | 'terminal'
@@ -67,6 +74,16 @@ function storedChatMode(): ChatMode {
 }
 function storeChatMode(mode: ChatMode): void {
   try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* sem armazenamento, a escolha dura até a página fechar */ }
+}
+
+// Com o chat (lente sobre o terminal do PC), cada conversa lembra neste aparelho se abre no texto ou no terminal. Sem
+// escolha, texto: no celular o padrão é o chat.
+const TAB_MODES_KEY = 'kora-modo-por-conversa'
+function storedTabModes(): Record<string, ChatMode> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(TAB_MODES_KEY) ?? '{}')
+    return value && typeof value === 'object' ? (value as Record<string, ChatMode>) : {}
+  } catch { return {} }
 }
 
 const OPEN_CHAT_KEY = 'kora-conversa-aberta'
@@ -118,6 +135,22 @@ export function MobileApp(): React.JSX.Element {
   const longPress = useLongPress()
   const selectedTab = state?.tabs.find((tab) => tab.id === tabId)
   const live = selectedTab?.live ?? false
+  // Chat nativo (a mesma camada do chat do PC), no modo texto, para os agentes que ela atende. O terminal segue como
+  // alternativa: "Terminal" no chat, ou o modo terminal do celular.
+  const nativeCapable = (tab: MobileTab | undefined): boolean => Boolean(state?.nativeChat && tab?.agent && NATIVE_AGENTS.has(tab.agent.kind))
+  const [tabModes, setTabModes] = useState(storedTabModes)
+  const setTabMode = (tabId: string, mode: ChatMode): void => setTabModes((current) => {
+    const next = { ...current, [tabId]: mode }
+    try { localStorage.setItem(TAB_MODES_KEY, JSON.stringify(next)) } catch { /* só não fica lembrado */ }
+    return next
+  })
+  // Trocar entre texto e terminal só muda o que aparece: o terminal do PC segue vivo e nada é encerrado.
+  const native = nativeCapable(selectedTab) && (tabModes[selectedTab!.id] ?? 'texto') === 'texto'
+  const nativeToTerminal = (tab: MobileTab): void => void run(async () => {
+    setTabMode(tab.id, 'terminal')
+    if (!tab.live) await command({ type: 'resume', tabId: tab.id, ...START_SIZE })
+  })
+  const nativeToText = (tab: MobileTab): void => setTabMode(tab.id, 'texto')
   const refresh = useCallback(async () => {
     const result = await api<{ deviceId: string; state: MobileState }>('state')
     setDevice(result.deviceId)
@@ -235,7 +268,13 @@ export function MobileApp(): React.JSX.Element {
     if (!device) return
     const events = new EventSource('/api/events')
     let reopen: ReturnType<typeof setTimeout> | undefined
-    events.onopen = () => { setConnected(true); setConnection((version) => version + 1); setError(null) }
+    events.onopen = () => {
+      setConnected(true)
+      setConnection((version) => version + 1)
+      setError(null)
+      // O chat aberto pede o estado de novo: a troca de estado que caiu com a conexão anterior não volta sozinha.
+      window.dispatchEvent(new Event(EVENTS_REOPENED))
+    }
     events.onerror = () => {
       setConnected(false)
       void refresh().catch((error) => setError(error.message))
@@ -247,7 +286,15 @@ export function MobileApp(): React.JSX.Element {
     events.addEventListener('terminal', (event) => feed.current.terminal?.(JSON.parse(event.data) as TerminalChunk))
     events.addEventListener('size', (event) => feed.current.size?.(JSON.parse(event.data) as TerminalSizeEvent))
     events.addEventListener('files', (event) => publishFiles(JSON.parse(event.data) as MobileFilesEvent))
-    events.addEventListener('transcript', (event) => feed.current.transcript?.(JSON.parse(event.data) as TranscriptEvent))
+    events.addEventListener('transcript', (event) => {
+      const data = JSON.parse(event.data) as TranscriptEvent
+      feed.current.transcript?.(data)
+      mobileChatFeed.transcript(data.sessionId)
+    })
+    events.addEventListener('session', (event) => {
+      const data = JSON.parse(event.data) as { tabId: string; event: SessionEvent }
+      mobileChatFeed.session(data.tabId, data.event)
+    })
     events.addEventListener('revoked', () => {
       events.close()
       setConnected(false)
@@ -255,9 +302,23 @@ export function MobileApp(): React.JSX.Element {
       setState(null)
       setError('Este dispositivo foi desvinculado. Gere outro QR code no PC.')
     })
+    // Voltando ao app (trocou para outro e voltou): o fluxo que caiu em segundo plano reabre na hora, sem esperar a
+    // nova tentativa do navegador. Depois de muito tempo escondido a conexão pode ter morrido sem avisar: reabre também.
+    let hiddenAt = document.hidden ? Date.now() : 0
+    const onVisibility = (): void => {
+      if (document.hidden) {
+        hiddenAt = Date.now()
+        return
+      }
+      const away = hiddenAt ? Date.now() - hiddenAt : 0
+      hiddenAt = 0
+      if (events.readyState !== EventSource.OPEN || away > STALE_HIDDEN_MS) setAttempt((value) => value + 1)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       events.close()
       clearTimeout(reopen)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [device, refresh, attempt])
 
@@ -270,7 +331,12 @@ export function MobileApp(): React.JSX.Element {
     return () => { disposed = true }
   }, [projectId, device, connection])
 
-  const command = useCallback(async (command: MobileCommand): Promise<{ tabId?: string; projectId?: string; groupId?: string }> => api('action', command), [])
+  // O PC respondeu: a faixa "Sem conexão" já não vale. Os outros avisos ficam até a pessoa dispensar.
+  const command = useCallback(async (command: MobileCommand): Promise<{ tabId?: string; projectId?: string; groupId?: string }> => {
+    const result = await api<{ tabId?: string; projectId?: string; groupId?: string }>('action', command)
+    setError((current) => (current === NO_CONNECTION ? null : current))
+    return result
+  }, [])
   // As folhas de organização mostram o erro nelas mesmas: aqui só manda e traz o estado novo.
   const act = async (next: MobileCommand): Promise<{ groupId?: string }> => {
     const result = await command(next)
@@ -400,9 +466,11 @@ export function MobileApp(): React.JSX.Element {
         {saved.map((session) => <button className="session-row" disabled={busy || !connected || missing} key={`${session.kind}:${session.sessionId}`} {...longPress(() => navigate({ ...route, menu: { title: session.title, values: [{ label: 'Copiar ID da sessão', text: session.sessionId }] } }))} onClick={() => void run(async () => { const result = await command({ type: 'open-session', projectId, agent: { kind: session.kind, sessionId: session.sessionId }, ...START_SIZE }); await refresh(); if (result.tabId) open(result.tabId) })}><AgentIcon kind={session.kind} /><span><strong>{session.title}</strong><small>{agentLabel(session.kind)} · {new Date(session.updatedAt).toLocaleDateString('pt-BR')}</small></span><Icon name="expandir" /></button>)}
       </>}
     </main> : !selectedTab ? <main className="session-message"><Icon name="sessoes" /><p>Esta aba foi fechada.</p><button onClick={back}>Voltar às conversas</button></main> : <>
-      <div className="session-strip"><button className="icon-button back-button" aria-label="Voltar" onClick={back}><Icon name="expandir" className="back-icon" /></button><span role="status" className={`connection-dot ${connected ? 'online' : ''}`} aria-label={connected ? 'PC conectado' : 'Reconectando ao PC'} title={connected ? 'PC conectado' : 'Reconectando ao PC'} /><TabIcon tab={selectedTab} /><button className="session-name" aria-label={`Renomear ${selectedTab.title}`} onClick={() => navigate({ ...route, rename: selectedTab.id })} {...longPress(() => tabActions(selectedTab))}><span>{selectedTab.title}</span><Icon name="editar" /></button>{live && selectedTab.agent && <button className={`icon-button reading-toggle ${readingIn(selectedTab) ? 'on' : ''}`} aria-label={readingIn(selectedTab) ? 'Mostrar o terminal' : 'Mostrar como texto'} aria-pressed={readingIn(selectedTab)} onClick={() => chooseChatMode(readingIn(selectedTab) ? 'terminal' : 'texto')}><Icon name={readingIn(selectedTab) ? 'conversa' : 'terminal'} active={readingIn(selectedTab)} /></button>}<button className="icon-button" aria-label="Arquivos do projeto" onClick={() => chatFiles(selectedTab.id)}><Icon name="projeto" /></button></div>
-      {live
-        ? <SessionView key={selectedTab.id} tab={selectedTab} device={device} connected={connected} connection={connection} feed={feed} command={command} onError={showError} onOpenFile={(file, line) => navigate({ projectId, tabId: null, picker: null, file, ...(line ? { fileLine: line } : {}), chat: { tabId: selectedTab.id, ...historyMark() } })} dictation={state.dictation} reading={readingIn(selectedTab)} onTerminal={() => setSentToTerminal((current) => new Set(current).add(selectedTab.id))} modelSheet={route.modelSheet === selectedTab.id} onModelSheet={(open) => { if (open) navigate({ ...route, modelSheet: selectedTab.id }); else if (route.modelSheet) back() }} />
+      <div className="session-strip"><button className="icon-button back-button" aria-label="Voltar" onClick={back}><Icon name="expandir" className="back-icon" /></button><span role="status" className={`connection-dot ${connected ? 'online' : ''}`} aria-label={connected ? 'PC conectado' : 'Reconectando ao PC'} title={connected ? 'PC conectado' : 'Reconectando ao PC'} /><TabIcon tab={selectedTab} /><button className="session-name" aria-label={`Renomear ${selectedTab.title}`} onClick={() => navigate({ ...route, rename: selectedTab.id })} {...longPress(() => tabActions(selectedTab))}><span>{selectedTab.title}</span><Icon name="editar" /></button>{nativeCapable(selectedTab) && <button className="icon-button reading-toggle" aria-label={native ? 'Abrir no terminal' : 'Abrir como texto'} disabled={busy || !connected} onClick={() => (native ? nativeToTerminal(selectedTab) : nativeToText(selectedTab))}><Icon name={native ? 'terminal' : 'conversa'} /></button>}{!nativeCapable(selectedTab) && live && selectedTab.agent && <button className={`icon-button reading-toggle ${readingIn(selectedTab) ? 'on' : ''}`} aria-label={readingIn(selectedTab) ? 'Mostrar o terminal' : 'Mostrar como texto'} aria-pressed={readingIn(selectedTab)} onClick={() => chooseChatMode(readingIn(selectedTab) ? 'terminal' : 'texto')}><Icon name={readingIn(selectedTab) ? 'conversa' : 'terminal'} active={readingIn(selectedTab)} /></button>}<button className="icon-button" aria-label="Arquivos do projeto" onClick={() => chatFiles(selectedTab.id)}><Icon name="projeto" /></button></div>
+      {native && selectedTab.agent
+        ? <MobileChat key={`${selectedTab.id}:chat`} tab={selectedTab} onTerminal={() => nativeToTerminal(selectedTab)} projectPath={state.projects.find((project) => project.id === selectedTab.projectId)?.path ?? ''} dictation={state.dictation} connected={connected} startSize={START_SIZE} command={command} onError={showError} onTerminalView={() => setTabMode(selectedTab.id, 'terminal')} onOpenFile={(file, line) => navigate({ projectId, tabId: null, picker: null, file, ...(line ? { fileLine: line } : {}), chat: { tabId: selectedTab.id, ...historyMark() } })} />
+        : live
+        ? <SessionView key={selectedTab.id} tab={selectedTab} device={device} connected={connected} connection={connection} feed={feed} command={command} onError={showError} onOpenFile={(file, line) => navigate({ projectId, tabId: null, picker: null, file, ...(line ? { fileLine: line } : {}), chat: { tabId: selectedTab.id, ...historyMark() } })} dictation={state.dictation} reading={!nativeCapable(selectedTab) && readingIn(selectedTab)} onTerminal={() => setSentToTerminal((current) => new Set(current).add(selectedTab.id))} modelSheet={route.modelSheet === selectedTab.id} onModelSheet={(open) => { if (open) navigate({ ...route, modelSheet: selectedTab.id }); else if (route.modelSheet) back() }} />
         : <main className="session-message page-enter"><div className="message-symbol"><Icon name="pausar" active /></div><h1>{selectedTab.agent ? 'Sessão suspensa' : 'Terminal encerrado'}</h1><p className="muted">{selectedTab.agent ? 'Continue para abrir o agente de novo.' : 'Abra para começar um terminal novo nesta pasta.'}</p>{missing && <button onClick={() => picker(projectId)}>Revincular pasta</button>}<button className="primary" disabled={busy || !connected || missing} onClick={() => void resume(selectedTab.id)}><Icon name="retomar" active />{selectedTab.agent ? 'Continuar conversa' : 'Abrir terminal'}</button></main>}
     </>}
     {route.picker && <FolderPicker projectName={state.projects.find((project) => project.id === route.picker?.projectId)?.name} busy={busy} onClose={back} onSelect={async (path) => {
@@ -418,7 +486,13 @@ export function MobileApp(): React.JSX.Element {
     {route.groupActions && (route.groupActions.id === null || actionGroup) && <GroupActions group={actionGroup ?? null} state={state} onClose={back} act={act} />}
     {route.pc && <PcSheet view={route.pc} themes={THEMES} theme={phoneTheme ?? state.theme} onTheme={chooseTheme} alerts={state.alerts} sound={sound} onSound={(on) => { setSound(on); saveSound(on) }} connected={connected} onClose={back} onError={showError} onSwitchAccount={async (accountId) => { await command({ type: 'switch-account', accountId }) }} onAlerts={async (alerts) => { await command({ type: 'alerts', alerts }) }} />}
     {route.newTab && <NewTabSheet projectName={state.projects.find((project) => project.id === route.newTab)?.name ?? ''} busy={busy} onClose={back} connected={connected} onChoose={(kind) => create(route.newTab!, kind)} />}
-    {actionTab && <SessionActions tab={actionTab} busy={busy} onMetrics={() => replace({ projectId: actionTab.projectId, tabId: null, picker: null, metrics: { tabId: actionTab.id } })} renameOnly={!route.actions} onClose={back} onRename={async (title) => run(async () => { await command({ type: 'rename', tabId: actionTab.id, title }); await refresh(); back() })} onSuspend={async () => run(async () => { await command(actionTab.live ? { type: 'suspend', tabId: actionTab.id } : { type: 'resume', tabId: actionTab.id, ...START_SIZE }); await refresh(); back() })} onDelete={async () => run(async () => { await command({ type: 'close', tabId: actionTab.id }); await refresh(); if (tabId === actionTab.id) replace({ projectId, tabId: null, picker: null }); else back() })} />}
+    {actionTab && <SessionActions tab={actionTab} busy={busy} onMetrics={() => replace({ projectId: actionTab.projectId, tabId: null, picker: null, metrics: { tabId: actionTab.id } })} renameOnly={!route.actions} onClose={back} onRename={async (title) => run(async () => { await command({ type: 'rename', tabId: actionTab.id, title }); await refresh(); back() })} onSuspend={async () => run(async () => {
+      // Suspender encerra o terminal no PC (e a lente do chat dele); continuar sobe o terminal de novo.
+      if (actionTab.live && actionTab.chatOpen) await api('chat/close', { tab: actionTab.id }).catch(() => {})
+      await command(actionTab.live ? { type: 'suspend', tabId: actionTab.id } : { type: 'resume', tabId: actionTab.id, ...START_SIZE })
+      await refresh()
+      back()
+    })} onDelete={async () => run(async () => { await command({ type: 'close', tabId: actionTab.id }); await refresh(); if (tabId === actionTab.id) replace({ projectId, tabId: null, picker: null }); else back() })} />}
     <Toaster />
   </div>
 }

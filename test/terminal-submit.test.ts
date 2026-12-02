@@ -71,6 +71,22 @@ it('no agente o texto vem primeiro e cada imagem chega numa colagem só com o ca
   expect(await pastesFor('claude')).toEqual({ pastes: ['o que é isso?', 'C:\\temp\\print-1.png', 'C:\\temp\\print-2.png'], enter: true })
 })
 
+it('no agente cada imagem entra no ponto da etiqueta [Imagem N] do chat, entre os pedaços do texto', async () => {
+  expect(await pastesFor('claude', 'compare a [Imagem 2] com a [Imagem 1]')).toEqual({
+    pastes: ['compare a ', 'C:\\temp\\print-2.png', ' com a ', 'C:\\temp\\print-1.png'],
+    enter: true
+  })
+})
+
+it('dois envios seguidos na mesma aba não se misturam: o segundo espera o primeiro terminar de colar', async () => {
+  const { terminals, id, output } = await open(PASTES_PROGRAM, 200)
+  terminals.submit(id, 'A [Imagem 1] fim', 'claude', ['C:\\temp\\print-1.png'])
+  terminals.submit(id, 'B', 'claude')
+  setTimeout(() => terminals.write(id, END), 4000)
+  await expect.poll(() => output().includes('COLAGENS='), { timeout: 30_000, interval: 50 }).toBe(true)
+  expect(JSON.parse(/COLAGENS=(\{.*?\});/.exec(output())![1]!).pastes).toEqual(['A ', 'C:\\temp\\print-1.png', ' fim', 'B'])
+})
+
 it('no terminal comum o caminho vai depois do texto, para o shell não executar o print', async () => {
   expect(await pastesFor(undefined)).toEqual({ pastes: ['o que é isso? C:\\temp\\print-1.png C:\\temp\\print-2.png'], enter: true })
 })

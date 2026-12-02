@@ -46,6 +46,29 @@ describe('comando de abertura da aba', () => {
       /inválido/
     )
   })
+
+  it('retoma o Claude com o modelo, o esforço e o modo que o chat usava', () => {
+    const id = randomUUID()
+    expect(startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { model: 'claude-opus-4-7', effort: 'xhigh', mode: 'plan' } })).toBe(
+      `claude --resume ${id} --model claude-opus-4-7 --effort xhigh --permission-mode plan`
+    )
+    expect(startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { model: 'opus[1m]' } })).toBe(`claude --resume ${id} --model opus[1m]`)
+  })
+
+  it('recusa flag do revezamento que sairia do alfabeto de ids (vai para a linha de comando do PowerShell)', () => {
+    const id = randomUUID()
+    expect(() => startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { model: 'opus; Remove-Item C:\\' } })).toThrow()
+    expect(() => startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { effort: 'high $(calc)' } })).toThrow()
+    expect(() => startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { mode: 'bypass; calc' as 'plan' } })).toThrow()
+  })
+
+  it('leva o bypass do chat de volta ao TUI de cada agente', () => {
+    const id = randomUUID()
+    expect(startupCommand({ kind: 'claude', mode: 'resume', sessionId: id, flags: { mode: 'bypassPermissions' } })).toBe(`claude --resume ${id} --dangerously-skip-permissions`)
+    expect(startupCommand({ kind: 'antigravity', mode: 'resume', sessionId: id, flags: { bypass: true } })).toBe(`agy --conversation ${id} --dangerously-skip-permissions`)
+    expect(startupCommand({ kind: 'antigravity', mode: 'resume', sessionId: id, flags: { bypass: false } })).toBe(`agy --conversation ${id}`)
+    expect(startupCommand({ kind: 'opencode', mode: 'resume', sessionId: 'ses_abc123', flags: { bypass: true } })).toBe('opencode --standalone --session ses_abc123 --auto')
+  })
 })
 
 describe('sessão do Claude pelo pid', () => {

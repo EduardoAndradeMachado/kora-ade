@@ -1,3 +1,6 @@
+import type { SessionCommand, SessionSnapshot } from '../shared/agent-session'
+import type { TranscriptItem } from '../shared/transcript'
+import type { AgentKind } from '../shared/agent'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -54,7 +57,21 @@ export class MobileRuntime {
     removed?(projectId: string): void
     // Pasta listada pelo celular passa a ser observada, como a listada pelo explorador do PC: a mudança chega aos dois.
     watch?(projectId: string, root: string): void
+    // Chat das abas de agente: a mesma lente do chat do PC (agent-session).
+    chat?: {
+      isOpen(tabId: string): boolean
+      open(tabId: string): Promise<SessionSnapshot>
+      close(tabId: string): Promise<void>
+      command(tabId: string, command: SessionCommand): Promise<void>
+      snapshot(tabId: string): SessionSnapshot | null
+      present(kind: AgentKind, items: TranscriptItem[]): TranscriptItem[]
+    }
   }) {}
+
+  get chat(): NonNullable<MobileRuntime['host']['chat']> {
+    if (!this.host.chat) throw new Error('O chat nativo não está disponível neste PC.')
+    return this.host.chat
+  }
 
   snapshot(): MobileState {
     const state = this.host.state()
@@ -66,7 +83,11 @@ export class MobileRuntime {
       theme: state.settings.theme,
       alerts: state.settings.alerts,
       dictation: this.host.dictation?.() ?? false,
-      tabs: state.tabs.map((tab) => ({ ...tab, live: running.has(tab.id), activity: this.host.activities.get(tab.id) ?? null, holder: this.sizes.holder(tab.id) }))
+      nativeChat: this.host.chat !== undefined,
+      tabs: state.tabs.map((tab) => {
+        const chatOpen = this.host.chat?.isOpen(tab.id) ?? false
+        return { ...tab, live: running.has(tab.id), activity: chatOpen ? this.chatActivity(tab.id) : this.host.activities.get(tab.id) ?? null, holder: this.sizes.holder(tab.id), chatOpen }
+      })
     }
   }
 
@@ -75,6 +96,13 @@ export class MobileRuntime {
     if (!project) throw new Error('Projeto desconhecido.')
     return listProjectSessions(join(homedir(), '.claude'), join(homedir(), '.codex'), project.path)
       .then((sessions) => namedSessions(this.host.state(), sessions))
+  }
+
+  // Conversa com o chat aberto: o "trabalhando" vem da lente, a mesma do PC (ela já conta o envio antes do detector ver).
+  // Fora disso vale o detector, que sabe o "esperando você": sem ele o aviso de turno terminado nunca toca.
+  private chatActivity(tabId: string): AgentActivity | null {
+    if (this.host.chat?.snapshot(tabId)?.status === 'working') return 'working'
+    return this.host.activities.get(tabId) ?? null
   }
 
   // Arquivos do projeto pelas mesmas funções do explorador do PC: caminho relativo e nada fora da pasta.
@@ -176,10 +204,12 @@ export class MobileRuntime {
   }
 
   // Só lê o arquivo da conversa: não entra no terminal, então não muda o tamanho dele no PC.
-  tabTranscript(tabId: string, cursor: TranscriptCursor): Promise<TranscriptPage> {
+  // present: a conversa como o chat nativo mostra (verbo e ícone das ferramentas pelo plugin do agente).
+  async tabTranscript(tabId: string, cursor: TranscriptCursor, present = false): Promise<TranscriptPage> {
     const { agent, root } = this.agentTab(tabId)
     if (!this.host.transcript) throw new Error('Modo leitura indisponível neste PC.')
-    return this.host.transcript(agent, root, cursor)
+    const page = await this.host.transcript(agent, root, cursor)
+    return present && this.host.chat ? { ...page, items: this.host.chat.present(agent.kind, page.items) } : page
   }
 
   async tabSkills(tabId: string): Promise<SkillEntry[]> {
@@ -406,7 +436,7 @@ export class MobileRuntime {
           const project = this.host.state().projects.find((project) => project.id === tab.projectId)
           if (!project || !isMobileDirectory(project.path)) throw new Error('A pasta deste projeto não foi encontrada. Revincule a pasta para continuar.')
           this.launched(tab.id, device, command)
-          this.host.launch(tab, command.cols, command.rows, tab.agent ? { type: 'resume', agent: tab.agent } : { type: 'shell' })
+          this.host.launch(tab, command.cols, command.rows, tab.agent ? { type: 'resume', agent: tab.agent, ...(command.flags ? { flags: command.flags } : {}) } : { type: 'shell' })
         }
         break
       case 'suspend':

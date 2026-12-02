@@ -5,6 +5,7 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { startupCommand, type AgentKind, type Startup } from '../shared/agent'
 import type { TerminalSnapshot } from '../shared/mobile'
+import { interleaveImages } from '../shared/image-tokens'
 import { terminateIfStillRunning } from './processes'
 import { resolveInside } from './files'
 
@@ -123,6 +124,9 @@ function keyboardPrelude(terminal: Terminal): string {
 export class Terminals {
   private readonly sessions = new Map<string, pty.IPty>()
   private readonly mirrors = new Map<string, Mirror>()
+  // Até quando o último envio de cada aba ainda está escrevendo: um envio é várias colagens e um Enter espaçados no tempo,
+  // e outro que chegasse nesse meio (do celular e do PC ao mesmo tempo) entraria entre os pedaços dele.
+  private readonly submitting = new Map<string, number>()
   private sequence = 0
   private readonly sizes = new Map<string, { cols: number; rows: number }>()
 
@@ -222,20 +226,29 @@ export class Terminals {
     // roda "Anexo:", que não existe, e não o arquivo (um .cmd vindo do celular).
     const lead = typed === '' && agent && files.length > 0 ? 'Anexo:' : typed
     const message = [lead, ...files.map((file) => (file.includes(' ') ? `"${file}"` : file))].filter(Boolean).join(' ')
-    // O texto vem primeiro, como quem digita e depois dá Ctrl+V no print: a linha nunca começa pelo caminho, que o
-    // shell executaria (o PowerShell abria o app de Fotos). No agente, cada caminho numa colagem vira anexo.
+    // No agente, cada caminho numa colagem vira anexo, no ponto da etiqueta [Imagem N] do chat; sem etiqueta, depois do
+    // texto, como quem digita e depois dá Ctrl+V no print. No terminal comum a linha nunca começa pelo caminho, que o
+    // shell executaria (o PowerShell abria o app de Fotos).
     const pastes = bracketed && agent
-      ? [message, ...images].filter(Boolean).map((part) => `\x1b[200~${part}\x1b[201~`)
+      ? interleaveImages(message, images).map((part) => `\x1b[200~${part}\x1b[201~`)
       : [[message, ...images].filter(Boolean).join(' ')].map((line) => (bracketed ? `\x1b[200~${line}\x1b[201~` : line.replace(/\r?\n/g, '\r')))
+    const now = Date.now()
+    const wait = Math.max(0, (this.submitting.get(id) ?? 0) - now)
     pastes.forEach((paste, index) => setTimeout(() => {
       if (this.sessions.get(id) === proc) proc.write(paste)
-    }, index * IMAGE_PASTE_GAP_MS))
+    }, wait + index * IMAGE_PASTE_GAP_MS))
+    const lastPaste = wait + (pastes.length - 1) * IMAGE_PASTE_GAP_MS
     // Num terminal comum, só imagem não aperta Enter, para não executar o arquivo. Com arquivo, também não: o nome
     // vem do celular e o shell expandiria $(...), ; e & dele.
-    if (!agent && (typed === '' || files.length > 0)) return
+    if (!agent && (typed === '' || files.length > 0)) {
+      this.submitting.set(id, now + lastPaste + IMAGE_PASTE_GAP_MS)
+      return
+    }
+    const enter = lastPaste + (agent === 'codex' ? CODEX_SUBMIT_DELAY_MS : SUBMIT_DELAY_MS)
     setTimeout(() => {
       if (this.sessions.get(id) === proc) proc.write('\r')
-    }, (pastes.length - 1) * IMAGE_PASTE_GAP_MS + (agent === 'codex' ? CODEX_SUBMIT_DELAY_MS : SUBMIT_DELAY_MS))
+    }, enter)
+    this.submitting.set(id, now + enter + IMAGE_PASTE_GAP_MS)
   }
 
   pids(): Map<string, number> {
