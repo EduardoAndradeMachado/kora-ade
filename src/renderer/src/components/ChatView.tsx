@@ -6,7 +6,7 @@ import type { SessionCommand, SessionSnapshot } from '@shared/agent-session'
 import type { ToolTone, TranscriptItem, TranscriptPage } from '@shared/transcript'
 import { Icon } from '@/brand/icons'
 import { cn } from '@/lib/utils'
-import { answerPendingInTerminal, duration, markdownMessage, pendingTool, toolResults, type TranscriptResult, type TranscriptTool } from '@/lib/transcript-view'
+import { answerPendingInTerminal, codeOfCopyButton, duration, markCopied, markdownMessage, pendingTool, toolResults, type TranscriptResult, type TranscriptTool } from '@/lib/transcript-view'
 import { mergeItems, newMessageId } from '@/lib/chat-items'
 import { agentCommands } from '@shared/agent-commands'
 import { imageToken, numberImages, repairTokenEdit, shiftImageTokens, type TaggedImage } from '@shared/image-tokens'
@@ -791,7 +791,7 @@ ${shifted}` : shifted))
     }
     const copy = target.closest('.code-copy')
     if (copy) {
-      void bridge.copy(copy.parentElement?.querySelector('code')?.textContent ?? '')
+      void bridge.copy(codeOfCopyButton(copy)).then(() => markCopied(copy))
       return
     }
     const path = target.closest<HTMLElement>('.path-link')

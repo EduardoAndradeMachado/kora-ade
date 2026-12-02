@@ -32,14 +32,33 @@ export function openTurnStart(items: TranscriptItem[], now = Date.now()): number
 export function markdownMessage(text: string): string {
   const html = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }), { ALLOWED_URI_REGEXP: ALLOWED_URI })
   const doc = new DOMParser().parseFromString(html, 'text/html')
+  // Bloco de código com uma faixa em cima (linguagem e Copiar): o botão fica sempre à vista, inclusive no celular, que
+  // não tem "passar o mouse", e não cobre o código nem rola junto com ele.
   for (const pre of doc.querySelectorAll('pre')) {
+    const block = doc.createElement('div')
+    block.className = 'code-block'
+    const head = doc.createElement('div')
+    head.className = 'code-head'
+    const language = doc.createElement('span')
+    language.textContent = /language-(\S+)/.exec(pre.querySelector('code')?.className ?? '')?.[1] ?? ''
     const button = doc.createElement('button')
     button.type = 'button'
     button.className = 'code-copy'
     button.textContent = 'Copiar'
-    pre.prepend(button)
+    head.append(language, button)
+    pre.replaceWith(block)
+    block.append(head, pre)
   }
   return doc.body.innerHTML
+}
+
+// O código do bloco cujo botão Copiar foi tocado.
+export const codeOfCopyButton = (button: Element): string => button.closest('.code-block')?.querySelector('pre code')?.textContent ?? ''
+
+// "Copiado" no próprio botão por um instante, para a pessoa saber que foi.
+export function markCopied(button: Element): void {
+  button.textContent = 'Copiado'
+  setTimeout(() => { button.textContent = 'Copiar' }, 1200)
 }
 
 export function toolResults(items: TranscriptItem[]): Map<string, TranscriptResult> {

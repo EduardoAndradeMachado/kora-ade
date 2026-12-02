@@ -68,9 +68,13 @@
 .kchat-md li { margin: 0; }
 .kchat-md > :first-child { margin-top: 0; }
 .kchat-md > :last-child { margin-bottom: 0; }
-.kchat-md pre { position: relative; background: var(--kchat-pre); border-color: var(--border); border-radius: 10px; }
-.kchat-md .code-copy { position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 2px 8px; border-radius: 6px; color: var(--muted-foreground); background: var(--secondary); opacity: 0; transition: opacity .12s; }
-.kchat-md pre:hover .code-copy { opacity: 1; }
+.kchat-md pre { background: var(--kchat-pre); border-color: var(--border); border-radius: 10px; }
+.kchat-md .code-block { margin: .75em 0; border: 1px solid var(--border); border-radius: 10px; background: var(--kchat-pre); overflow: hidden; }
+.kchat-md .code-block pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.kchat-md .code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--muted-foreground); }
+.kchat-md .code-copy { position: static; min-height: 0; font-size: 11.5px; padding: 3px 10px; border-radius: 6px; background: transparent; color: var(--muted-foreground); }
+.kchat-md .code-copy:hover { background: var(--secondary); color: var(--foreground); }
+.kchat.compact .kchat-md .code-copy { padding: 6px 12px; }
 .kchat-md table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
 .kchat-md th, .kchat-md td { border: 0; border-bottom: 1px solid var(--border); padding: 7px 12px; }
 .kchat-md tr:last-child td { border-bottom: 0; }

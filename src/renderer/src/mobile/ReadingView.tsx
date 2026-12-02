@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { MobileTab } from '@shared/mobile'
 import type { TranscriptEvent, TranscriptItem, TranscriptPage, TranscriptStatus } from '@shared/transcript'
 import { resolveMarkdownHref } from '@/lib/markdown-links'
-import { duration, markdownMessage, openTurnStart, pendingTool, toolResults, type TranscriptResult as Result, type TranscriptTool as Tool } from '@/lib/transcript-view'
+import { codeOfCopyButton, duration, markCopied, markdownMessage, openTurnStart, pendingTool, toolResults, type TranscriptResult as Result, type TranscriptTool as Tool } from '@/lib/transcript-view'
 import { Icon } from '@/brand/icons'
 import { api, koraApp } from './api'
 import { copyWithNotice } from './CopyActions'
@@ -228,9 +228,7 @@ export function ReadingView({ tab, connected, connection, feed, modelSheet, onMo
     const target = event.target as HTMLElement
     const copy = target.closest('.code-copy')
     if (copy) {
-      const pre = copy.parentElement
-      const code = pre?.querySelector('code')?.textContent ?? ''
-      void copyWithNotice(code, 'Código copiado.').catch((error: Error) => onError(error.message))
+      void copyWithNotice(codeOfCopyButton(copy), 'Código copiado.').then(() => markCopied(copy), (error: Error) => onError(error.message))
       return
     }
     const path = target.closest<HTMLElement>('.path-link')
