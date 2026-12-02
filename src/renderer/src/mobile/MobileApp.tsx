@@ -13,7 +13,7 @@ import { api, koraApp, NO_CONNECTION } from './api'
 import { historyMark, useMobileNavigation, type MobileRoute } from './navigation'
 import { FolderPicker } from './FolderPicker'
 import { MobileProjectAvatar } from './MobileProjectAvatar'
-import { ProjectTree, tabStatus } from './ProjectTree'
+import { LIST_FILTERS, ProjectTree, tabStatus, type ListFilter } from './ProjectTree'
 import { CopyActions } from './CopyActions'
 import { SessionActions } from './SessionActions'
 import { ProjectActions } from './ProjectActions'
@@ -104,6 +104,8 @@ function writeOpenChat(chat: OpenChat | null): void {
     else localStorage.removeItem(OPEN_CHAT_KEY)
   } catch { /* sem armazenamento, a recarga volta à lista */ }
 }
+const LIST_FILTER_KEY = 'kora-filtro-projetos'
+
 export function MobileApp(): React.JSX.Element {
   const [pairCode, setPairCode] = useState(() => new URLSearchParams(location.hash.slice(1)).get('pair'))
   const [name, setName] = useState('Meu celular')
@@ -123,6 +125,17 @@ export function MobileApp(): React.JSX.Element {
   const [sound, setSound] = useState(savedSound)
   const alerted = useFinishedAlerts(state?.tabs, tabId, sound)
   const feed = useRef<SessionFeed>({ terminal: null, size: null, transcript: null })
+  // Modo da lista de projetos, lembrado neste aparelho (o PC guarda o dele).
+  const [listFilter, setListFilter] = useState<ListFilter>(() => {
+    try {
+      const saved = localStorage.getItem(LIST_FILTER_KEY)
+      return LIST_FILTERS.find((f) => f.id === saved)?.id ?? 'projetos'
+    } catch { return 'projetos' }
+  })
+  const chooseFilter = (filter: ListFilter): void => {
+    setListFilter(filter)
+    try { localStorage.setItem(LIST_FILTER_KEY, filter) } catch { /* sem armazenamento, vale até fechar o app */ }
+  }
   const [chatMode, setChatMode] = useState(storedChatMode)
   // Abas levadas ao terminal sem a pessoa escolher (comando que abre seletor, pedido pendente): não mudam a preferência.
   const [sentToTerminal, setSentToTerminal] = useState<ReadonlySet<string>>(new Set())
@@ -438,7 +451,10 @@ export function MobileApp(): React.JSX.Element {
     {!projectId ? <><main className="project-list page-enter" ref={projectList} onScroll={(event) => { homeScroll = event.currentTarget.scrollTop }}>
       <div className="section-heading"><div><span className="eyebrow">SEU COMPUTADOR</span><h1>Seus projetos</h1></div><div className="section-actions"><span className="section-count">{state.projects.length}</span><button className="icon-button" aria-label="Nova categoria" disabled={!connected} onClick={() => navigate({ ...route, groupActions: { id: null } })}><Icon name="novaCategoria" /></button></div></div>
       <label className="project-search"><Icon name="buscar" /><input ref={searchField} type="search" aria-label="Buscar projetos, abas e categorias" placeholder="Buscar projeto, aba ou categoria" value={search} onChange={(event) => setSearch(event.target.value)} autoComplete="off" /></label>
-      {state.projects.length === 0 ? <div className="empty-state"><SymbolMark size={56} /><h2>Seu espaço de trabalho</h2><p>Adicione uma pasta do PC para começar uma conversa.</p><button className="primary" onClick={() => picker(null)} disabled={busy || !connected}><Icon name="novoProjeto" active />Adicionar projeto</button></div> : <ProjectTree state={state} alerted={alerted} search={search} onProject={openProject} onFiles={(id) => navigate({ projectId: id, tabId: null, picker: null, files: folderOf(id) })} onNewTab={newTab} onTab={(tab: MobileTab) => open(tab.id, tab.projectId)} onTabActions={tabActions} onProjectActions={(id) => navigate({ ...route, projectActions: id })} onRelocate={picker} onGroupActions={(id) => navigate({ ...route, groupActions: { id } })} />}
+      {state.projects.length > 0 && <div className="project-panels list-filter" role="tablist" aria-label="Mostrar">
+        {LIST_FILTERS.map((f) => <button key={f.id} role="tab" aria-selected={listFilter === f.id} onClick={() => chooseFilter(f.id)}>{f.label}</button>)}
+      </div>}
+      {state.projects.length === 0 ? <div className="empty-state"><SymbolMark size={56} /><h2>Seu espaço de trabalho</h2><p>Adicione uma pasta do PC para começar uma conversa.</p><button className="primary" onClick={() => picker(null)} disabled={busy || !connected}><Icon name="novoProjeto" active />Adicionar projeto</button></div> : <ProjectTree state={state} filter={listFilter} alerted={alerted} search={search} onProject={openProject} onFiles={(id) => navigate({ projectId: id, tabId: null, picker: null, files: folderOf(id) })} onNewTab={newTab} onTab={(tab: MobileTab) => open(tab.id, tab.projectId)} onTabActions={tabActions} onProjectActions={(id) => navigate({ ...route, projectActions: id })} onRelocate={picker} onGroupActions={(id) => navigate({ ...route, groupActions: { id } })} />}
     </main>
     {/* Uma linha só: os limites ocupam o espaço e a engrenagem fica ao lado; o tema mora nas configurações. */}
     <footer className="mobile-footer">

@@ -24,10 +24,20 @@ const savedExpanded = (): Record<string, boolean> => {
 // Aberta é o terminal rodando ou a conversa no chat, que não tem terminal.
 const isOpen = (tab: MobileTab): boolean => tab.live || tab.chatOpen === true
 
+// Os mesmos modos da lateral do PC: todos os projetos, só os que têm sessão (ativa ou não) ou só as sessões abertas agora,
+// sem categorias.
+export type ListFilter = 'projetos' | 'sessoes' | 'abertas'
+export const LIST_FILTERS: { id: ListFilter; label: string }[] = [
+  { id: 'projetos', label: 'Projetos' },
+  { id: 'sessoes', label: 'Sessões' },
+  { id: 'abertas', label: 'Abertas' }
+]
+
 export const tabStatus = (tab: MobileTab, alert = false): string => !isOpen(tab) ? (tab.agent ? 'Suspensa' : 'Encerrado') : tab.activity === 'working' ? 'Trabalhando' : alert ? 'Esperando você' : 'Aberta'
 
-export function ProjectTree({ state, alerted, search, onProject, onFiles, onNewTab, onTab, onTabActions, onProjectActions, onRelocate, onGroupActions }: {
+export function ProjectTree({ state, filter, alerted, search, onProject, onFiles, onNewTab, onTab, onTabActions, onProjectActions, onRelocate, onGroupActions }: {
   state: MobileState
+  filter: ListFilter
   alerted: ReadonlySet<string>
   search: string
   onProject(id: string): void
@@ -46,11 +56,14 @@ export function ProjectTree({ state, alerted, search, onProject, onFiles, onNewT
   }, [expanded])
   const longPress = useLongPress()
   const query = search.trim()
-  const matches = projectMatcher(state, search)
+  const searched = projectMatcher(state, search)
+  const onlyOpen = filter === 'abertas'
+  const tabsOf = (project: Project): MobileTab[] => state.tabs.filter((tab) => tab.projectId === project.id && (!onlyOpen || isOpen(tab)))
+  const matches = (project: Project): boolean => searched(project) && (filter === 'projetos' || tabsOf(project).length > 0)
   const projectRow = (project: Project): React.JSX.Element | null => {
     if (!matches(project)) return null
-    const tabs = state.tabs.filter((tab) => tab.projectId === project.id)
-    const open = query ? true : expanded[project.id] ?? !project.collapsed
+    const tabs = tabsOf(project)
+    const open = query || onlyOpen ? true : expanded[project.id] ?? !project.collapsed
     const missing = state.missingProjectIds.includes(project.id)
     const toggle = (): void => setExpanded((previous) => ({ ...previous, [project.id]: !open }))
     return <div className={`tree-project ${open ? 'expanded' : ''} ${missing ? 'missing' : ''}`} key={project.id}>
@@ -71,28 +84,36 @@ export function ProjectTree({ state, alerted, search, onProject, onFiles, onNewT
       </div>}
     </div>
   }
-  // Mesma conta da lateral do PC: projetos visíveis da categoria e das subcategorias.
+  // Mesma conta da lateral do PC: projetos visíveis da categoria e das subcategorias (no modo Sessões, só os com sessão).
   const projectsIn = (groupId: string): number => {
     const inside = descendantIds(state.groups, groupId)
-    return state.projects.filter((project) => !project.hidden && project.groupId && (project.groupId === groupId || inside.has(project.groupId))).length
+    return state.projects.filter((project) => !project.hidden && project.groupId && (project.groupId === groupId || inside.has(project.groupId)) && (filter === 'projetos' || tabsOf(project).length > 0)).length
   }
-  const hasMatches = (group: ProjectGroup): boolean => state.projects.some((project) => project.groupId === group.id && matches(project)) || state.groups.some((child) => child.parentId === group.id && hasMatches(child))
+  const hasMatches = (group: ProjectGroup): boolean => state.projects.some((project) => project.groupId === group.id && !project.hidden && matches(project)) || state.groups.some((child) => child.parentId === group.id && hasMatches(child))
   const groupRow = (group: ProjectGroup): React.JSX.Element | null => {
-    if (query && !hasMatches(group)) return null
-    const open = query ? true : expanded[group.id] ?? !group.collapsed
+    if ((query || filter !== 'projetos') && !hasMatches(group)) return null
+    // No modo Sessões a categoria vem aberta, como no PC: o filtro já deixou só o que interessa.
+    const open = query || filter === 'sessoes' ? true : expanded[group.id] ?? !group.collapsed
     return <section className="tree-group" key={group.id}>
-      <button className={`group-heading ${open ? 'expanded' : ''}`} aria-expanded={open} {...longPress(() => onGroupActions(group.id))} onClick={() => setExpanded((previous) => ({ ...previous, [group.id]: !open }))}><Icon name="expandir" /><span>{group.name}</span><span className="tree-count">{projectsIn(group.id)}</span></button>
+      <button className={`group-heading ${open ? 'expanded' : ''}`} aria-expanded={open} {...longPress(() => onGroupActions(group.id))} onClick={() => { if (!query && filter !== 'sessoes') setExpanded((previous) => ({ ...previous, [group.id]: !open })) }}><Icon name="expandir" /><span>{group.name}</span><span className="tree-count">{projectsIn(group.id)}</span></button>
       {open && <div className="group-content">{state.projects.filter((project) => !project.hidden && project.groupId === group.id).map(projectRow)}{state.groups.filter((child) => child.parentId === group.id).map(groupRow)}</div>}
     </section>
   }
-  const hiddenProjects = state.projects.filter((project) => project.hidden)
-  const hiddenGroups = state.groups.filter((group) => !group.parentId && group.hidden)
+  const empty = !state.projects.some(matches)
+  const emptyCopy = query ? 'Nenhum projeto ou aba encontrado.' : onlyOpen ? 'Nenhuma sessão aberta.' : 'Nenhum projeto com sessão.'
+  // Abertas: lista corrida dos projetos com sessão aberta (inclusive os ocultos), sem categorias.
+  if (onlyOpen) return <div className="project-tree">
+    {state.projects.map(projectRow)}
+    {empty && <p className="empty-copy">{emptyCopy}</p>}
+  </div>
+  const hiddenProjects = state.projects.filter((project) => project.hidden && matches(project))
+  const hiddenGroups = state.groups.filter((group) => !group.parentId && group.hidden && (filter === 'projetos' || hasMatches(group)))
   const hiddenCount = hiddenProjects.length + hiddenGroups.reduce((sum, group) => sum + projectsIn(group.id), 0)
   const hiddenOpen = query ? true : expanded.__hidden ?? false
   return <div className="project-tree">
     {state.projects.filter((project) => !project.hidden && !project.groupId).map(projectRow)}
     {state.groups.filter((group) => !group.parentId && !group.hidden).map(groupRow)}
     {(hiddenProjects.length > 0 || hiddenGroups.length > 0) && <section className="tree-group hidden-projects"><button className={`group-heading ${hiddenOpen ? 'expanded' : ''}`} aria-expanded={hiddenOpen} onClick={() => setExpanded((previous) => ({ ...previous, __hidden: !hiddenOpen }))}><Icon name="expandir" /><span>Ocultos</span><span className="tree-count">{hiddenCount}</span></button>{hiddenOpen && <div className="group-content">{hiddenProjects.map(projectRow)}{hiddenGroups.map(groupRow)}</div>}</section>}
-    {query && !state.projects.some(matches) && <p className="empty-copy">Nenhum projeto ou aba encontrado.</p>}
+    {(query || filter !== 'projetos') && empty && <p className="empty-copy">{emptyCopy}</p>}
   </div>
 }

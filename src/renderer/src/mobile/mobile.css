@@ -303,6 +303,8 @@ input, textarea { min-width: 0; border: 1px solid var(--input); border-radius: 6
 .project-panels button[aria-selected="true"] { background: var(--secondary); color: var(--foreground); font-weight: 600; }
 .files-path { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 8px; color: var(--muted-foreground); font-size: 12px; }
 .files-path button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; }
+.list-filter { margin: -8px 0 16px; }
+.list-filter button { min-height: 34px; }
 .files-path .icon-button { margin-left: auto; width: 36px; height: 36px; min-height: 36px; color: var(--foreground); }
 .file-row { width: 100%; justify-content: flex-start; gap: 10px; min-height: 46px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; }
 .file-row > svg:first-child { width: 17px; height: 17px; color: var(--foreground); }
