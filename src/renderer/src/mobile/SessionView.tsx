@@ -475,6 +475,10 @@ export function SessionView({ tab, device, connected, connection, feed, command,
         setHydrating(false)
         for (const chunk of queued) receive(chunk)
         queued.length = 0
+        // Programa de tela cheia (OpenCode, Codex): a foto da cópia do PC pode chegar torta, com pedaços da largura
+        // anterior. Um redesenho faz o programa repintar a tela inteira, e o que chega ao vivo deixa a tela certa. Não
+        // muda quem é o dono do tamanho.
+        if (term.buffer.active.type === 'alternate') void send({ type: 'redraw', tabId: tab.id }).catch(() => {})
       } catch (error) {
         if (!disposed) {
           setHydrating(false)
