@@ -56,11 +56,11 @@ function useNativeDictation(enabled: boolean, projectId: string, tabId: string, 
         if (controller.signal.aborted) return
         if (!text.trim()) throw new Error('Não deu para entender o áudio.')
         handlers.current.onText(text.trim())
-        if (draft.current === audio) {
-          draft.current = null
-          setSaved(false)
-          discardAudio()
-        }
+        // Transcrito, o áudio sai do celular, como no campo do terminal: o Android guarda toda gravação entregue até a
+        // página descartar, e senão ela voltava como "áudio guardado" ao retomar o app (e prendia a tela na conversa).
+        draft.current = null
+        setSaved(false)
+        discardAudio()
       })
       .catch((error: Error) => { if (!controller.signal.aborted) handlers.current.onError(draft.current === audio ? `${error.message} O áudio continua guardado neste chat.` : error.message) })
       .finally(() => { if (abort.current === controller) { abort.current = null; setPhase('idle') } })
@@ -77,7 +77,8 @@ function useNativeDictation(enabled: boolean, projectId: string, tabId: string, 
         if ((event.recuperado || event.tabId !== undefined) && event.tabId !== tabId) return
         const audio = { base64: event.base64, mime: event.mime }
         if (event.rascunho || event.recuperado) {
-          if (draft.current) return
+          // A gravação que está sendo transcrita agora volta como rascunho quando o app sai e retoma no meio.
+          if (draft.current || abort.current) return
           draft.current = audio
           setSaved(true)
           setPhase('idle')
@@ -101,6 +102,10 @@ function useNativeDictation(enabled: boolean, projectId: string, tabId: string, 
       // Sair do chat no meio da gravação (para o terminal, outra aba) para o microfone, como o campo do terminal faz;
       // sair do app no meio fica com o rascunho do app.
       stopRecording(false)
+      // No meio da transcrição, ela é cancelada: o texto iria para um chat que já saiu da tela, e o áudio fica guardado
+      // no celular para quando a conversa abrir de novo.
+      abort.current?.abort()
+      abort.current = null
     }
   }, [enabled, projectId, tabId])
   return {

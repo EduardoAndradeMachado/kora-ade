@@ -121,6 +121,8 @@ input, textarea { min-width: 0; border: 1px solid var(--input); border-radius: 6
 .error, .error-banner, .folder-error { color: var(--destructive); }
 .error-banner { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); font-size: 12px; flex-shrink: 0; background: var(--card); }
 .error-banner > span { flex: 1; }
+.audio-banner { color: var(--foreground); }
+.audio-banner > svg { color: var(--brand-amber); }
 .error-banner svg { width: 15px; height: 15px; }
 .retry-button { flex-shrink: 0; min-height: 32px; padding: 0 8px; gap: 5px; font-size: 12px; white-space: nowrap; color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; background: var(--secondary); }
 .error-banner > .icon-button { width: 32px; flex-shrink: 0; }
@@ -301,10 +303,10 @@ input, textarea { min-width: 0; border: 1px solid var(--input); border-radius: 6
 .project-panels .panel-icon { flex: 0 0 44px; }
 .project-panels .panel-icon svg { width: 18px; height: 18px; }
 .project-panels button[aria-selected="true"] { background: var(--secondary); color: var(--foreground); font-weight: 600; }
-.files-path { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 8px; color: var(--muted-foreground); font-size: 12px; }
-.files-path button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; }
 .list-filter { margin: -8px 0 16px; }
 .list-filter button { min-height: 34px; }
+.files-path { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 8px; color: var(--muted-foreground); font-size: 12px; }
+.files-path button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; }
 .files-path .icon-button { margin-left: auto; width: 36px; height: 36px; min-height: 36px; color: var(--foreground); }
 .file-row { width: 100%; justify-content: flex-start; gap: 10px; min-height: 46px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; }
 .file-row > svg:first-child { width: 17px; height: 17px; color: var(--foreground); }

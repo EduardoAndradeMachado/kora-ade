@@ -117,14 +117,14 @@ export function MobileApp(): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Áudio que o Android guardou de uma conversa (a página recarregou no meio): um aviso leva até ela, sem arrastar.
+  const [savedAudio, setSavedAudio] = useState<{ projectId: string; tabId: string } | null>(null)
+  // Abriu a conversa do áudio guardado: o aviso cumpriu o papel (o chat dela mostra o áudio).
+  useEffect(() => { if (tabId && tabId === savedAudio?.tabId) setSavedAudio(null) }, [tabId, savedAudio])
   const [connected, setConnected] = useState(false)
   const [connection, setConnection] = useState(0)
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
-  const [phoneTheme, setPhoneTheme] = useState(savedTheme)
-  const [sound, setSound] = useState(savedSound)
-  const alerted = useFinishedAlerts(state?.tabs, tabId, sound)
-  const feed = useRef<SessionFeed>({ terminal: null, size: null, transcript: null })
   // Modo da lista de projetos, lembrado neste aparelho (o PC guarda o dele).
   const [listFilter, setListFilter] = useState<ListFilter>(() => {
     try {
@@ -136,6 +136,10 @@ export function MobileApp(): React.JSX.Element {
     setListFilter(filter)
     try { localStorage.setItem(LIST_FILTER_KEY, filter) } catch { /* sem armazenamento, vale até fechar o app */ }
   }
+  const [phoneTheme, setPhoneTheme] = useState(savedTheme)
+  const [sound, setSound] = useState(savedSound)
+  const alerted = useFinishedAlerts(state?.tabs, tabId, sound)
+  const feed = useRef<SessionFeed>({ terminal: null, size: null, transcript: null })
   const [chatMode, setChatMode] = useState(storedChatMode)
   // Abas levadas ao terminal sem a pessoa escolher (comando que abre seletor, pedido pendente): não mudam a preferência.
   const [sentToTerminal, setSentToTerminal] = useState<ReadonlySet<string>>(new Set())
@@ -176,18 +180,15 @@ export function MobileApp(): React.JSX.Element {
       const pending = target.koraAudioPendente
       if (!state || !pending) return
       target.koraAudioPendente = null
-      if (state.tabs.some((tab) => tab.id === pending.tabId && tab.projectId === pending.projectId && tab.live)) {
-        if (!history.state?.koraMobile?.depth) {
-          replace({ projectId: null, tabId: null, picker: null })
-          navigate({ projectId: pending.projectId, tabId: null, picker: null })
-          navigate({ projectId: pending.projectId, tabId: pending.tabId, picker: null })
-        } else replace({ projectId: pending.projectId, tabId: pending.tabId, picker: null })
-      } else discardAudio()
+      // O áudio fica guardado no celular e aparece quando a conversa abrir; a página não leva ninguém de volta para ela
+      // (prendia a pessoa na conversa a cada recarga), só avisa. Aba que não existe mais não tem onde usar o áudio.
+      if (!state.tabs.some((tab) => tab.id === pending.tabId && tab.projectId === pending.projectId)) discardAudio()
+      else setSavedAudio({ projectId: pending.projectId, tabId: pending.tabId })
     }
     window.addEventListener('kora-audio-pendente', restore)
     restore()
     return () => window.removeEventListener('kora-audio-pendente', restore)
-  }, [state, replace, navigate])
+  }, [state])
 
   // O Android pode recarregar a página com outro app na frente (o seletor de imagem): ela voltaria à lista. A conversa
   // aberta fica marcada no aparelho, e a recarga logo depois volta para ela. Sair para a lista apaga a marca.
@@ -196,7 +197,7 @@ export function MobileApp(): React.JSX.Element {
   useEffect(() => {
     if (!state || chatChecked.current) return
     chatChecked.current = true
-    if ((window as { koraAudioPendente?: unknown }).koraAudioPendente || history.state?.koraMobile?.depth) return
+    if (history.state?.koraMobile?.depth) return
     const saved = readOpenChat()
     if (!saved || Date.now() - saved.at > OPEN_CHAT_MAX_AGE_MS) return
     if (!state.tabs.some((tab) => tab.id === saved.tabId && tab.projectId === saved.projectId)) return
@@ -447,6 +448,7 @@ export function MobileApp(): React.JSX.Element {
       {!projectId && state.projects.length > 0 && <button className="icon-button" aria-label="Buscar projetos" onClick={() => { projectList.current?.scrollTo({ top: 0 }); searchField.current?.focus() }}><Icon name="buscar" /></button>}
       {!projectId && <button className="icon-button" aria-label="Novo projeto" onClick={() => picker(null)} disabled={busy || !connected}><Icon name="novoProjeto" active /></button>}
     </header>
+    {savedAudio && savedAudio.tabId !== tabId && <div role="status" className="error-banner audio-banner"><Icon name="microfone" active /><span>Áudio guardado em {state?.tabs.find((tab) => tab.id === savedAudio.tabId)?.title || 'uma conversa'}</span><button className="retry-button" onClick={() => { if (projectId !== savedAudio.projectId) navigate({ projectId: savedAudio.projectId, tabId: null, picker: null }); navigate({ projectId: savedAudio.projectId, tabId: savedAudio.tabId, picker: null }) }}>Abrir</button><button className="icon-button" aria-label="Dispensar aviso" onClick={() => setSavedAudio(null)}><Icon name="fechar" /></button></div>}
     {error && <div role="alert" className="error-banner"><Icon name="alerta" /><span>{error}</span>{error === NO_CONNECTION && <button className="retry-button" onClick={retry}><Icon name="atualizar" />Tentar de novo</button>}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setError(null)}><Icon name="fechar" /></button></div>}
     {!projectId ? <><main className="project-list page-enter" ref={projectList} onScroll={(event) => { homeScroll = event.currentTarget.scrollTop }}>
       <div className="section-heading"><div><span className="eyebrow">SEU COMPUTADOR</span><h1>Seus projetos</h1></div><div className="section-actions"><span className="section-count">{state.projects.length}</span><button className="icon-button" aria-label="Nova categoria" disabled={!connected} onClick={() => navigate({ ...route, groupActions: { id: null } })}><Icon name="novaCategoria" /></button></div></div>
