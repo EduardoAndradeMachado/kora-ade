@@ -701,17 +701,13 @@ input, textarea { min-width: 0; border: 1px solid var(--input); border-radius: 6
 .dark [data-agent="antigravity"] .markdown-view :not(pre) > code { color: #8eb4f6; background: #303030; padding: 1px 4px; }
 .dark [data-agent="antigravity"] .markdown-view a { color: #8eb4f6; }
 
-/* Celular: o terminal encosta nas bordas (a moldura de 8px e a faixa vazia embaixo tiravam linhas), a fileira de teclas
-   fica mais baixa e o campo vira uma linha só, com texto, anexar e enviar lado a lado. O tablet (768px+) mantém a
-   moldura. Fica no fim do arquivo para vencer as regras base de .composer-box e .terminal-mount. */
+/* Celular: o terminal encosta nas bordas (a moldura de 8px e a faixa vazia embaixo tiravam linhas) e a fileira de
+   teclas fica mais baixa. O campo fica em duas faixas, texto em cima e, embaixo, o + no canto esquerdo e o microfone e
+   o enviar no direito, igual ao campo do chat. O tablet (768px+) mantém a moldura. Fica no fim do arquivo para vencer
+   as regras base de .terminal-mount. */
 @media (max-width: 767px) {
   .terminal-mount { inset: 0 0 0 4px; }
   .terminal-keys { padding: 4px 8px; gap: 4px; }
   .terminal-keys button { min-height: 34px; padding: 4px 10px; }
   .composer { padding: 4px 8px max(6px, env(safe-area-inset-bottom)); }
-  .composer-box { flex-direction: row; flex-wrap: wrap; align-items: flex-end; padding: 2px 4px 2px 10px; border-radius: 20px; }
-  .composer-box > .composer-error, .composer-box > .composer-images, .composer-actions.dictating { flex-basis: 100%; }
-  .composer textarea { flex: 1 1 0; min-width: 0; min-height: 36px; max-height: 96px; padding: 8px 4px; }
-  .composer-actions:not(.dictating) { flex: none; }
-  .composer-actions:not(.dictating) .attach-button { margin-left: 0; }
 }
