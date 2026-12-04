@@ -66,18 +66,18 @@ let homeScroll = 0
 const START_SIZE = { cols: 60, rows: 30 }
 const NATIVE_AGENTS = new Set(['claude', 'antigravity', 'opencode', 'codex'])
 
-// Como as conversas abrem neste aparelho: a última escolha no botão vale para todas. Sem escolha, texto.
+// Como as conversas abrem neste aparelho: a última escolha no botão vale para todas. Sem escolha, terminal.
 type ChatMode = 'texto' | 'terminal'
 const CHAT_MODE_KEY = 'kora-modo-conversa'
 function storedChatMode(): ChatMode {
-  try { return localStorage.getItem(CHAT_MODE_KEY) === 'terminal' ? 'terminal' : 'texto' } catch { return 'texto' }
+  try { return localStorage.getItem(CHAT_MODE_KEY) === 'texto' ? 'texto' : 'terminal' } catch { return 'terminal' }
 }
 function storeChatMode(mode: ChatMode): void {
   try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* sem armazenamento, a escolha dura até a página fechar */ }
 }
 
 // Com o chat (lente sobre o terminal do PC), cada conversa lembra neste aparelho se abre no texto ou no terminal. Sem
-// escolha, texto: no celular o padrão é o chat.
+// escolha, terminal: o chat é opcional.
 const TAB_MODES_KEY = 'kora-modo-por-conversa'
 function storedTabModes(): Record<string, ChatMode> {
   try {
@@ -152,8 +152,8 @@ export function MobileApp(): React.JSX.Element {
   const longPress = useLongPress()
   const selectedTab = state?.tabs.find((tab) => tab.id === tabId)
   const live = selectedTab?.live ?? false
-  // Chat nativo (a mesma camada do chat do PC), no modo texto, para os agentes que ela atende. O terminal segue como
-  // alternativa: "Terminal" no chat, ou o modo terminal do celular.
+  // Chat nativo (a mesma camada do chat do PC), no modo texto, para os agentes que ela atende, quando a pessoa escolhe o
+  // texto naquela conversa.
   const nativeCapable = (tab: MobileTab | undefined): boolean => Boolean(state?.nativeChat && tab?.agent && NATIVE_AGENTS.has(tab.agent.kind))
   const [tabModes, setTabModes] = useState(storedTabModes)
   const setTabMode = (tabId: string, mode: ChatMode): void => setTabModes((current) => {
@@ -162,7 +162,7 @@ export function MobileApp(): React.JSX.Element {
     return next
   })
   // Trocar entre texto e terminal só muda o que aparece: o terminal do PC segue vivo e nada é encerrado.
-  const native = nativeCapable(selectedTab) && (tabModes[selectedTab!.id] ?? 'texto') === 'texto'
+  const native = nativeCapable(selectedTab) && (tabModes[selectedTab!.id] ?? 'terminal') === 'texto'
   const nativeToTerminal = (tab: MobileTab): void => void run(async () => {
     setTabMode(tab.id, 'terminal')
     if (!tab.live) await command({ type: 'resume', tabId: tab.id, ...START_SIZE })
