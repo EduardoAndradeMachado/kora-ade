@@ -3,9 +3,10 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { Terminal } from '@xterm/headless'
+import { Terminal, type IBufferCell } from '@xterm/headless'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminals } from '../src/main/terminals'
+import { gridSnapshot } from '../src/main/terminal-grid'
 
 const opened: Terminals[] = []
 afterEach(() => { for (const terminals of opened.splice(0)) terminals.killAll() })
@@ -82,4 +83,84 @@ it('a foto da tela cheia, reaplicada num terminal novo, sai igual à tela de ver
   // O histórico do terminal normal também volta linha a linha, sem colar linhas nem perder as que enchem a largura.
   const text = (t: Terminal): string[] => cells(t, 'normal').slice(1, -1).map((line) => line.split('|').map((c) => c.split('/')[0]).join('').trimEnd()).filter(Boolean)
   expect(text(replayed)).toEqual(text(await reference(screen + 'PRONTO')))
+})
+
+// A foto tirada no meio do caminho e o que o programa manda depois: o terminal reconstruído precisa terminar igual ao
+// que viu tudo. Sem PTY, direto no xterm com as opções do espelho do PC.
+async function headless(data: string, cols = 20, rows = 5): Promise<Terminal> {
+  const terminal = new Terminal({ cols, rows, allowProposedApi: true, windowsPty: { backend: 'conpty' } })
+  terminal.loadAddon(new Unicode11Addon())
+  terminal.unicode.activeVersion = '11'
+  await new Promise<void>((resolve) => terminal.write(data, resolve))
+  return terminal
+}
+
+async function afterSnapshot(before: string, after: string, cols = 20, rows = 5): Promise<{ expected: Terminal; replayed: Terminal }> {
+  const original = await headless(before, cols, rows)
+  const replayed = await headless(gridSnapshot(original), cols, rows)
+  await new Promise<void>((resolve) => replayed.write(after, resolve))
+  return { expected: await headless(before + after, cols, rows), replayed }
+}
+
+const screenText = (terminal: Terminal, which: 'active' | 'normal' = 'active'): string[] => {
+  const buffer = terminal.buffer[which]
+  const out: string[] = []
+  for (let y = 0; y < buffer.length; y++) out.push(buffer.getLine(y)!.translateToString(true))
+  return out
+}
+
+it('ao sair da tela cheia depois da foto, o shell continua onde o cursor estava antes de entrar', async () => {
+  const { expected, replayed } = await afterSnapshot('um\r\nprompt> \x1b[?1049htela cheia', '\x1b[?1049lZ')
+  expect(screenText(replayed, 'normal')).toEqual(screenText(expected, 'normal'))
+  expect(screenText(replayed, 'normal')[1]).toBe('prompt> Z')
+})
+
+it('com a linha cheia e o cursor esperando para quebrar, o próximo caractere vai para a linha de baixo', async () => {
+  const full = 'x'.repeat(20)
+  const normal = await afterSnapshot(`a\r\n${full}`, 'Y')
+  expect(screenText(normal.replayed)).toEqual(screenText(normal.expected))
+  const alt = await afterSnapshot(`\x1b[?1049h\x1b[2;1H${full}`, 'Y')
+  expect(screenText(alt.replayed)).toEqual(screenText(alt.expected))
+  expect(screenText(alt.replayed).slice(0, 3)).toEqual(['', full, 'Y'])
+})
+
+it('os modos do mouse voltam com a codificação SGR, que é a que o OpenCode e o Codex leem', async () => {
+  type Core = { _core: { mouseStateService: { activeEncoding: string } } }
+  for (const [set, encoding] of [['\x1b[?1000h\x1b[?1006h', 'SGR'], ['\x1b[?1002h\x1b[?1016h', 'SGR_PIXELS'], ['\x1b[?1000h', 'DEFAULT']] as const) {
+    const original = await headless(`${set}\x1b[?25l`)
+    const replayed = await headless(gridSnapshot(original))
+    expect(replayed.modes.mouseTrackingMode).toBe(original.modes.mouseTrackingMode)
+    expect((replayed as unknown as Core)._core.mouseStateService.activeEncoding).toBe(encoding)
+    expect(replayed.modes.showCursor).toBe(false)
+  }
+})
+
+it('a cor ligada antes da foto vale para o texto que chega depois', async () => {
+  const { expected, replayed } = await afterSnapshot('\x1b[1;31;44mVER', 'X')
+  expect(cells(replayed)).toEqual(cells(expected))
+  const x = replayed.buffer.active.getLine(0)!.getCell(3)!
+  expect([x.getChars(), x.isBold() !== 0, x.getFgColor(), x.getBgColor()]).toEqual(['X', true, 1, 4])
+})
+
+it('a região de rolagem e o modo de origem continuam valendo depois da foto', async () => {
+  const region = await afterSnapshot('HEADER\r\n111\r\n222\r\nFOOTER\x1b[2;3r', '\x1b[3;1H\r\nXXX', 20, 4)
+  expect(screenText(region.replayed)).toEqual(screenText(region.expected))
+  expect(screenText(region.replayed).at(-1)).toBe('FOOTER')
+  const origin = await afterSnapshot('HEADER\r\n111\r\n222\r\nFOOTER\x1b[2;3r\x1b[?6h\x1b[1;2HA', 'B', 20, 4)
+  expect(screenText(origin.replayed)).toEqual(screenText(origin.expected))
+  expect(screenText(origin.replayed).slice(1, 3)).toEqual(['1AB', '222'])
+})
+
+it('o recuo que volta para a linha de cima (quebra reversa) continua ligado depois da foto', async () => {
+  const { expected, replayed } = await afterSnapshot('\x1b[?45h123', '\r\nabcdefghijk\b\bZ', 10, 5)
+  expect(screenText(replayed)).toEqual(screenText(expected))
+})
+
+it('o sublinhado ondulado e a cor dele voltam iguais', async () => {
+  const original = await headless('\x1b[4:3;58;2;255;0;0mABC\x1b[0m')
+  const replayed = await headless(gridSnapshot(original))
+  const cell = (t: Terminal): IBufferCell => t.buffer.active.getLine(0)!.getCell(1)!
+  const look = (c: IBufferCell): unknown[] => [c.getUnderlineStyle(), c.isUnderlineColorRGB(), c.getUnderlineColor()]
+  expect(look(cell(replayed))).toEqual(look(cell(original)))
+  expect(look(cell(replayed))).toEqual([3, true, 0xff0000])
 })

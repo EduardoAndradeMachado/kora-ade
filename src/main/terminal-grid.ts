@@ -24,24 +24,31 @@ function style(cell: IBufferCell): string {
   if (cell.isBold()) codes.push('1')
   if (cell.isDim()) codes.push('2')
   if (cell.isItalic()) codes.push('3')
-  if (cell.isUnderline()) codes.push('4')
+  const underline = cell.getUnderlineStyle()
+  if (underline === 1) codes.push('4')
+  else if (underline > 1) codes.push(`4:${underline}`)
   if (cell.isBlink()) codes.push('5')
   if (cell.isInverse()) codes.push('7')
   if (cell.isInvisible()) codes.push('8')
   if (cell.isStrikethrough()) codes.push('9')
   if (cell.isOverline()) codes.push('53')
   codes.push(...colorCodes('fg', cell), ...colorCodes('bg', cell))
+  if (underline && !cell.isUnderlineColorDefault()) {
+    const color = cell.getUnderlineColor()
+    codes.push(cell.isUnderlineColorRGB() ? `58;2;${(color >> 16) & 0xff};${(color >> 8) & 0xff};${color & 0xff}` : `58;5;${color}`)
+  }
   return `${ESC}${codes.join(';')}m`
 }
 
-// Uma linha da grade: os caracteres com o estilo de cada um, sem os espaços simples do fim (o fundo colorido fica).
+// Uma linha da grade: os caracteres com o estilo de cada um, sem as células nunca escritas do fim. Espaço escrito fica:
+// para o xterm ele é texto da linha (translateToString e quebra ao redimensionar), diferente de célula vazia.
 function row(buffer: IBuffer, y: number, cols: number, cell: IBufferCell): string {
   const line = buffer.getLine(y)
   if (!line) return ''
   let end = cols
   while (end > 0) {
     const c = line.getCell(end - 1, cell)
-    if (!c || c.getChars() !== '' && c.getChars() !== ' ' || !c.isAttributeDefault()) break
+    if (!c || c.getChars() !== '' || !c.isAttributeDefault()) break
     end--
   }
   let out = ''
@@ -59,8 +66,35 @@ function row(buffer: IBuffer, y: number, cols: number, cell: IBufferCell): strin
   return out + `${ESC}0m`
 }
 
+// A última coluna já escrita, com o cursor parado nela esperando o próximo caractere para quebrar a linha: o xterm guarda
+// isso como cursorX === cols, e um "vá para a coluna N" não reproduz. Reescrever a última célula deixa o cursor igual.
+// Com o modo de origem ligado, "vá para a linha N" conta a partir do topo da região de rolagem (top).
+function pendingWrap(buffer: IBuffer, y: number, cols: number, cell: IBufferCell, top: number): string {
+  const line = buffer.getLine(y)
+  let x = cols - 1
+  if (line?.getCell(x, cell)?.getWidth() === 0) x--
+  const last = line?.getCell(x, cell)
+  if (!last || x < 0) return ''
+  return `${ESC}${y - buffer.baseY - top + 1};${x + 1}H${style(last)}${last.getChars() || ' '}${ESC}0m`
+}
+
+function cursor(buffer: IBuffer, cols: number, cell: IBufferCell, top = 0): string {
+  if (buffer.cursorX >= cols) return pendingWrap(buffer, buffer.baseY + buffer.cursorY, cols, cell, top)
+  return `${ESC}${buffer.cursorY - top + 1};${buffer.cursorX + 1}H`
+}
+
+// Estado do parser que não está na API pública do xterm: o estilo com que o próximo texto sai (o programa pode ter
+// ligado uma cor e mandar o texto no pedaço seguinte), a região de rolagem e a codificação do mouse.
+interface Internals {
+  _core?: {
+    _inputHandler?: { _curAttrData?: IBufferCell }
+    buffer?: { scrollTop?: number; scrollBottom?: number }
+    mouseStateService?: { activeEncoding?: string }
+  }
+}
+const internals = (terminal: Terminal): Internals['_core'] => (terminal as unknown as Internals)._core
+
 // Modos que quem desenha precisa ter iguais: mouse (o toque vira clique), colagem, teclas de aplicação, foco, cursor.
-// A codificação SGR do mouse e o cursor escondido não estão na API pública do xterm.
 function modes(terminal: Terminal): string {
   const m = terminal.modes
   let out = ''
@@ -70,11 +104,13 @@ function modes(terminal: Terminal): string {
   if (m.sendFocusMode) out += `${ESC}?1004h`
   if (m.insertMode) out += `${ESC}4h`
   if (!m.wraparoundMode) out += `${ESC}?7l`
+  if (m.reverseWraparoundMode) out += `${ESC}?45h`
   const mouse = { x10: '9', vt200: '1000', drag: '1002', any: '1003', none: '' }[m.mouseTrackingMode]
   if (mouse) out += `${ESC}?${mouse}h`
-  const core = (terminal as unknown as { _core?: { coreMouseService?: { activeEncoding?: string }; coreService?: { isCursorHidden?: boolean } } })._core
-  if (mouse && core?.coreMouseService?.activeEncoding === 'SGR') out += `${ESC}?1006h`
-  if (core?.coreService?.isCursorHidden) out += `${ESC}?25l`
+  const encoding = internals(terminal)?.mouseStateService?.activeEncoding
+  if (encoding === 'SGR') out += `${ESC}?1006h`
+  else if (encoding === 'SGR_PIXELS') out += `${ESC}?1016h`
+  if (!m.showCursor) out += `${ESC}?25l`
   return out
 }
 
@@ -88,13 +124,23 @@ export function gridSnapshot(terminal: Terminal): string {
     out += row(normal, y, cols, cell)
     if (y < normal.length - 1) out += '\r\n'
   }
-  const onAlt = terminal.buffer.active.type === 'alternate'
-  if (onAlt) {
+  // O cursor do terminal normal vai para o lugar antes de entrar na tela cheia: o ?1049h guarda essa posição, e é nela
+  // que o shell volta quando o programa sai.
+  out += cursor(normal, cols, cell)
+  if (terminal.buffer.active.type === 'alternate') {
     const alt = terminal.buffer.alternate
     out += `${ESC}?1049h${ESC}H${ESC}2J`
     for (let y = 0; y < rows; y++) out += `${ESC}${y + 1};1H${row(alt, y, cols, cell)}`
+    out += cursor(alt, cols, cell)
   }
-  const active = terminal.buffer.active
-  out += `${ESC}${active.cursorY + 1};${active.cursorX + 1}H`
-  return out + modes(terminal)
+  // Região de rolagem e modo de origem levam o cursor para o canto; ele volta para o lugar em seguida.
+  const core = internals(terminal)
+  const top = core?.buffer?.scrollTop ?? 0
+  const bottom = core?.buffer?.scrollBottom ?? rows - 1
+  let region = ''
+  if (top !== 0 || bottom !== rows - 1) region += `${ESC}${top + 1};${bottom + 1}r`
+  if (terminal.modes.originMode) region += `${ESC}?6h`
+  if (region) out += region + cursor(terminal.buffer.active, cols, cell, terminal.modes.originMode ? top : 0)
+  const pen = core?._inputHandler?._curAttrData
+  return out + modes(terminal) + (pen ? style(pen) : '')
 }
