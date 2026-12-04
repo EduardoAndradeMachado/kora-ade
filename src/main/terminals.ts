@@ -1,11 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
 import * as pty from 'node-pty'
 import { Terminal, type ITerminalAddon } from '@xterm/headless'
-import { SerializeAddon } from '@xterm/addon-serialize'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { startupCommand, type AgentKind, type Startup } from '../shared/agent'
 import type { TerminalSnapshot } from '../shared/mobile'
 import { interleaveImages } from '../shared/image-tokens'
+import { gridSnapshot } from './terminal-grid'
 import { terminateIfStillRunning } from './processes'
 import { resolveInside } from './files'
 
@@ -63,7 +63,6 @@ export interface TerminalEvents {
 interface Mirror {
   proc: pty.IPty
   terminal: Terminal
-  serialize: SerializeAddon
   sequence: number
   pending: Set<(snapshot: TerminalSnapshot | null) => void>
 }
@@ -180,13 +179,11 @@ export class Terminals {
       windowsPty: { backend: 'conpty' },
       vtExtensions: { kittyKeyboard: true }
     })
-    const serialize = new SerializeAddon()
-    terminal.loadAddon(serialize as unknown as ITerminalAddon)
     // A janela do PC e a do celular contam emoji como duas colunas (Unicode 11). Contando uma, o "vá para a
     // coluna X" que o ConPTY manda depois de um emoji cai antes do lugar, e a foto do celular sai sem ele.
     terminal.loadAddon(new Unicode11Addon() as unknown as ITerminalAddon)
     terminal.unicode.activeVersion = '11'
-    this.mirrors.set(id, { proc, terminal, serialize, sequence: this.sequence, pending: new Set() })
+    this.mirrors.set(id, { proc, terminal, sequence: this.sequence, pending: new Set() })
   }
 
   private dropMirror(id: string): void {
@@ -207,7 +204,7 @@ export class Terminals {
       mirror.terminal.write('', () => {
         if (!mirror.pending.delete(resolve)) return
         const { terminal } = mirror
-        const data = keyboardPrelude(terminal) + mirror.serialize.serialize()
+        const data = keyboardPrelude(terminal) + gridSnapshot(terminal)
         resolve({ data, sequence: mirror.sequence, cols: terminal.cols, rows: terminal.rows })
       })
     })
