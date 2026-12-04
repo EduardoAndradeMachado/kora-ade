@@ -475,6 +475,12 @@ export function SessionView({ tab, device, connected, connection, feed, command,
         setHydrating(false)
         for (const chunk of queued) receive(chunk)
         queued.length = 0
+        // O tamanho de entrada sai com o aviso "em uso no PC" na tela; o aviso some quando este celular assume, e a área
+        // cresce antes de a foto chegar, quando o redimensionamento ainda não sai (o celular ficava com linhas a menos).
+        const size = wanted.current()
+        if (size.cols !== term.cols || size.rows !== term.rows) {
+          void send({ type: 'resize', tabId: tab.id, ...size }).catch((error: Error) => onError(error.message))
+        }
       } catch (error) {
         if (!disposed) {
           setHydrating(false)
