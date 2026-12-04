@@ -104,6 +104,11 @@ input, textarea { min-width: 0; border: 1px solid var(--input); border-radius: 6
 .terminal-area { flex: 1; min-height: 70px; min-width: 0; overflow: hidden; position: relative; background: var(--terminal-surface); }
 .terminal-mount { position: absolute; inset: 8px; }
 .terminal-mount .xterm { height: 100%; }
+/* O xterm pinta o próprio elemento e a camada de rolagem com o fundo do tema, e os dois ocupam a área toda: a sobra
+   que não cabe numa coluna ou linha inteira saía nessa cor em volta da tela do OpenCode, que pinta o fundo dele. O fundo
+   do tema fica só na grade; a sobra mostra o da .terminal-area, que segue a cor do programa (terminalEdge). */
+.terminal-mount .xterm, .terminal-mount .xterm-scrollable-element { background-color: transparent !important; }
+.terminal-mount .xterm-screen { background-color: var(--terminal-surface); }
 .terminal-keys { display: flex; align-items: center; gap: 4px; padding: 6px 10px; overflow-x: auto; flex-shrink: 0; border-top: 1px solid var(--border); scrollbar-width: none; }
 .terminal-keys button { padding: 8px 10px; min-height: 40px; font-size: 11px; white-space: nowrap; flex-shrink: 0; background: transparent; border-color: var(--border); }
 .more-keys { flex-wrap: wrap; overflow: visible; border-top: 1px solid var(--border); background: var(--card); }
